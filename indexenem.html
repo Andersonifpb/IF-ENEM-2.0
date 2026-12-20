@@ -1,0 +1,51 @@
+ <!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IF-ENEM · Aprender. Praticar. Evoluir.</title>
+<meta name="description" content="IF-ENEM: estudos de Matemática para o ENEM com simulados de questões reais, cronômetro, correção na hora e vídeo-aulas.">
+<meta name="theme-color" content="#171A17">
+<link rel="icon" type="image/svg+xml" href="img/simbolo.svg">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<script>try{document.documentElement.dataset.tema=localStorage.getItem("ifenem_tema")||"claro"}catch(e){document.documentElement.dataset.tema="claro"}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/componentes.css">
+<link rel="stylesheet" href="css/tema.css">
+</head>
+<body>
+<a class="pular" href="#app" onclick="event.preventDefault();document.getElementById('app').focus()">Pular para o conteúdo</a>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#/" id="brand" aria-label="IF-ENEM, página inicial"><span class="logo-sym"><svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></a>
+  <nav class="menu" id="menu" aria-label="Navegação principal"></nav>
+  <div class="user-chip" id="user-chip"></div>
+  <button class="tema-btn" id="tema-btn" type="button" onclick="alternaTema()" aria-label="Alternar entre modo claro e escuro" title="Modo claro ou escuro"></button>
+</div></header>
+<main id="conteudo"><div class="wrap" id="app" tabindex="-1"></div></main>
+<footer class="rodape"><div class="wrap">
+  <div class="rodape-topo">
+    <a class="rodape-logo" href="#/" aria-label="IF-ENEM, página inicial"><span class="logo-sym"><svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></a>
+    <p class="assinatura">Aprender. Praticar. Evoluir.</p>
+  </div>
+  <div class="rodape-grid">
+    <div><h2>Sobre</h2><p>Plataforma independente de estudos de Matemática para o ENEM, com questões reais, vídeo-aulas e acompanhamento do desempenho. Projeto estudantil nascido no IFPB; não é um produto oficial do instituto.</p></div>
+    <nav aria-label="Rodapé"><h2>Navegue</h2><a href="#/home">Início</a><a href="#/simulados">Simulados</a><a href="#/videos">Vídeo-aulas</a><a href="#/desempenho">Perfil</a></nav>
+    <div><h2>Origem e fontes</h2>
+      <div class="origem"><a class="logo-link info" href="https://www.instagram.com/info_2025.1/" target="_blank" rel="noopener" title="Info 2025.1 no Instagram"><img src="img/logo-info.jpg" alt="Info 2025.1 no Instagram" data-f="INFO" onerror="this.replaceWith(Object.assign(document.createElement('b'),{className:'logo-txt-alt',textContent:this.dataset.f}))"></a>
+      <a class="logo-link" href="https://www.ifpb.edu.br/" target="_blank" rel="noopener" title="Site do IFPB"><img src="https://www.ifpb.edu.br/static/media/logo.20d47050.png" alt="Site do IFPB" data-f="IFPB" onerror="this.replaceWith(Object.assign(document.createElement('b'),{className:'logo-txt-alt',textContent:this.dataset.f}))"></a></div>
+      <a href="https://portaldaobmep.impa.br/" target="_blank" rel="noopener">Portal da OBMEP</a></div>
+  </div>
+  <p class="rodape-dir">&copy; 2026 IF-ENEM. Todos os direitos reservados a <b>Anderson Carneiro de Oliveira Araújo, Ismael de Sena Moreira, Lucas Henrique de Costa Francelino e David Harley Sarinho</b>.</p>
+</div></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/app.js"></script>
+<script src="js/config-admin.js"></script>
+<script src="js/banco-dados.js"></script>
+<script src="js/tema.js"></script>
+<script>document.body.classList.add("pronto")</script>
+</body>
+</html>

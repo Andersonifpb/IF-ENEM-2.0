@@ -1,0 +1,42 @@
+IF-ENEM 2.0 · como aplicar estes arquivos
+==========================================
+
+1. Faça uma cópia de segurança da sua pasta ifenem antes de começar.
+
+2. Extraia este .zip DENTRO da pasta ifenem e aceite substituir os arquivos.
+   O pacote traz só código, marca e o PDF. Suas fotos (img/*.jpg, img/*.webp)
+   e as imagens das questões (img/imgquestoes/) não vêm aqui e não são tocadas.
+
+3. O pacote NÃO traz js/config-admin.js, de propósito: o seu guarda o hash da
+   senha do administrador. Mantenha o seu como está.
+   Só se você o tiver perdido: renomeie js/config-admin.modelo.js para
+   js/config-admin.js e gere um hash novo em gerar-hash.html.
+
+4. Abra indexenem.html e recarregue com Ctrl+F5 (descarta CSS e JS antigos do cache).
+
+5. No servidor onde o site vai ficar, abra diagnostico-imagens.html.
+   Ele precisa mostrar 85/85 encontradas. Abrindo direto do disco no Windows,
+   ele não consegue diferenciar .png de .PNG: o teste que vale é no servidor.
+
+Estrutura
+---------
+indexenem.html              o sistema
+marca.html                  folha da marca: símbolo, logotipo, paleta, tipografia
+diagnostico-imagens.html    confere se cada imagem de questão existe com o nome exato
+gerar-hash.html             gera o hash da senha do administrador
+css/tokens.css              cores, fontes, escalas, espaços, bordas, sombras e movimento (tudo centralizado)
+css/base.css                base, foco, acessibilidade e utilitários
+css/componentes.css         cabeçalho, menu, botões, campos, tabelas, barras, modais, rodapé
+css/tema.css                composição de cada página
+js/app.js                   sistema (só a função nomeArq foi alterada)
+js/banco-dados.js           questões, gabaritos e convenção dos nomes de arquivo por ano
+js/tema.js                  telas reformuladas
+js/config-admin.modelo.js   modelo vazio (só para o caso do passo 3)
+img/simbolo.svg             símbolo (favicon)
+img/logotipo-claro.svg      logotipo para fundo claro
+img/logotipo-escuro.svg     logotipo para fundo escuro
+img/apple-touch-icon.png    ícone de tela inicial do celular
+identidade/conceitos-logo.svg  as três alternativas de símbolo
+pdf/formulario-enem.pdf     formulário de matemática
+
+Teste localmente antes de publicar.

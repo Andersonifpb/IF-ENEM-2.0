@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identidade · IF-ENEM</title>
+<meta name="theme-color" content="#171A17">
+<link rel="icon" type="image/svg+xml" href="img/simbolo.svg">
+<script>try{document.documentElement.dataset.tema=localStorage.getItem("ifenem_tema")||"claro"}catch(e){document.documentElement.dataset.tema="claro"}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/componentes.css">
+<style>
+  body{display:block}
+  .m-topo{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px var(--gutter);background:var(--topo-bg);color:var(--topo-tx);border-bottom:3px solid var(--lima)}
+  .m-topo .brand{order:0}
+  .m-hero{padding:var(--e8) 0 var(--e7)}
+  .m-hero h1{font-size:var(--t-hero);max-width:12ch}
+  .m-sec{margin:var(--e8) 0}
+  .grade3{display:grid;gap:var(--e4);grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+  .conceito{border:1px solid var(--contorno);background:var(--superficie);display:flex;flex-direction:column}
+  .conceito.final{border-width:3px;box-shadow:var(--sombra-acento)}
+  .conceito-sim{display:flex;align-items:flex-end;gap:14px;padding:20px;background:var(--bg)}
+  .conceito-sim .escuro{display:flex;align-items:center;gap:12px;padding:10px;background:var(--tinta)}
+  .conceito h3{margin:0;padding:16px 20px 4px;font-size:var(--t-xl)}
+  .conceito p{margin:0;padding:4px 20px 20px;color:var(--texto-2)}
+  .conceito .selo{margin-top:auto;padding:10px 20px;background:var(--lima);color:var(--tinta);font:500 var(--t-xs) var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase}
+  .sim svg{display:block}
+  .s-fg2{fill:var(--lima)}
+  .logos{display:grid;gap:var(--e4);grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+  .logos figure{border:1px solid var(--contorno);padding:var(--e5);display:grid;gap:12px}
+  .logos figure.e{background:var(--tinta);color:var(--papel)}
+  .logos img{width:100%;max-width:420px;height:auto}
+  .logos figcaption{font:500 var(--t-xs) var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase}
+  .paleta{display:grid;gap:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));border:2px solid var(--contorno)}
+  .cor{min-height:170px;padding:14px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;border-right:1px solid var(--contorno)}
+  .cor b{font:700 1.05rem/1.1 var(--f-titulo)}
+  .cor span{font:500 var(--t-xs)/1.3 var(--f-mono);letter-spacing:.04em}
+  .tipos{display:grid;gap:var(--e5)}
+  .tipo{display:grid;gap:8px;padding:var(--e5) 0;border-top:2px solid var(--contorno)}
+  .tipo .amostra-1{font:700 clamp(2.5rem,1.5rem + 4vw,5rem)/.9 var(--f-titulo);letter-spacing:-.05em}
+  .tipo .amostra-2{font:400 1.125rem/1.6 var(--f-texto);max-width:60ch}
+  .tipo .amostra-3{font:500 1.5rem/1.2 var(--f-mono);letter-spacing:.02em}
+  .regras{display:grid;gap:var(--e4);grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+  .regras ul{margin:0;padding-left:1.2em}
+  .regras li{margin:6px 0}
+  .demo{display:flex;flex-wrap:wrap;gap:var(--e4);align-items:center}
+  .demo-cartao{display:grid;grid-template-columns:repeat(5,56px);gap:8px}
+  .demo-cartao span{display:grid;place-items:center;aspect-ratio:1;border:2px solid var(--contorno);font:700 1.6rem var(--f-titulo);background:var(--campo)}
+  .demo-cartao span.sel{background:var(--lima);color:var(--tinta);transform:translate(-2px,-2px);box-shadow:4px 4px 0 var(--contorno)}
+  table.contraste td,table.contraste th{white-space:normal}
+  .chip-cor{display:inline-block;width:14px;height:14px;border:1px solid var(--contorno);vertical-align:-2px;margin-right:6px}
+</style>
+</head>
+<body>
+<header class="m-topo">
+  <a class="brand" href="indexenem.html" aria-label="IF-ENEM, voltar à plataforma"><span class="logo-sym"><svg viewBox="0 0 16 16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></a>
+  <button class="tema-btn" type="button" onclick="var t=document.documentElement.dataset.tema==='escuro'?'claro':'escuro';document.documentElement.dataset.tema=t;try{localStorage.setItem('ifenem_tema',t)}catch(e){}" aria-label="Alternar entre modo claro e escuro">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18M3 12h18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+</header>
+<main class="wrap">
+  <section class="m-hero">
+    <p class="kicker">IF-ENEM · Identidade 2.0</p>
+    <h1>Aprender. Praticar. <span class="destaque">Evoluir.</span></h1>
+    <p class="lead">Um produto educacional independente, com personalidade própria: editorial, de alto contraste e com o verde-lima como assinatura. A identidade deixa o IF-ENEM reconhecível sem atrapalhar o estudo.</p>
+  </section>
+
+  <section class="m-sec" aria-labelledby="s1">
+    <header class="secao-t"><span class="secao-n">01</span><h2 id="s1">Símbolo: três alternativas</h2><span class="secao-meta">Grade de 16 × 16</span></header>
+    <p class="lead">Os três conceitos partem da relação entre as letras I e F e da ideia de progressão, sem livros, lápis ou lâmpadas. Todos foram desenhados numa grade de 16 unidades para ficarem nítidos no favicon.</p>
+    <div class="grade3">
+      <article class="conceito final">
+        <div class="conceito-sim">
+          <span class="sim"><svg viewBox="0 0 16 16" width="96" height="96" aria-label="Conceito A"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span>
+          <span class="sim"><svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span>
+          <span class="sim"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span>
+          <span class="escuro"><svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true"><path class="s-fg2" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span>
+        </div>
+        <h3>A · Degrau</h3>
+        <p>O I é mais baixo que o F: os topos sobem em degrau, e o braço do meio do F se alinha ao topo do I. É progressão sem seta nem gráfico literal. Só retângulos, por isso continua nítido em 16 px.</p>
+        <span class="selo">Escolhido · favicon, celular e logotipo</span>
+      </article>
+      <article class="conceito">
+        <div class="conceito-sim">
+          <span class="sim"><svg viewBox="0 0 16 16" width="96" height="96" aria-label="Conceito B"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 2h3v12H2zM6 2h3v12H6zM9 2h5v3H9z"/><polygon class="s-fg" points="9,9 14,5.5 14,8.5 9,12"/></svg></span>
+          <span class="sim"><svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 2h3v12H2zM6 2h3v12H6zM9 2h5v3H9z"/><polygon class="s-fg" points="9,9 14,5.5 14,8.5 9,12"/></svg></span>
+          <span class="sim"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 2h3v12H2zM6 2h3v12H6zM9 2h5v3H9z"/><polygon class="s-fg" points="9,9 14,5.5 14,8.5 9,12"/></svg></span>
+        </div>
+        <h3>B · Vetor</h3>
+        <p>I e F inteiros; o braço do meio do F vira uma diagonal que sobe, como seta de evolução. Comunica movimento, mas a diagonal serrilha e perde nitidez abaixo de 24 px.</p>
+      </article>
+      <article class="conceito">
+        <div class="conceito-sim">
+          <span class="sim"><svg viewBox="0 0 16 16" width="96" height="96" aria-label="Conceito C"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 2h3v12H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h1.5v3H9zM11 7h1.5v3H11z"/><circle class="s-fg" cx="14" cy="8.5" r="1.5"/></svg></span>
+          <span class="sim"><svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 2h3v12H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h1.5v3H9zM11 7h1.5v3H11z"/><circle class="s-fg" cx="14" cy="8.5" r="1.5"/></svg></span>
+          <span class="sim"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 2h3v12H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h1.5v3H9zM11 7h1.5v3H11z"/><circle class="s-fg" cx="14" cy="8.5" r="1.5"/></svg></span>
+        </div>
+        <h3>C · Ponto</h3>
+        <p>O braço do meio do F é tracejado e termina num ponto, como um marcador num gráfico. É o mais narrativo dos três, mas o tracejado e o ponto viram uma mancha em 16 px.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="m-sec" aria-labelledby="s2">
+    <header class="secao-t"><span class="secao-n">02</span><h2 id="s2">Logotipo</h2><span class="secao-meta">Space Grotesk Bold em curvas</span></header>
+    <p class="lead">O símbolo acompanha o nome. O hífen virou um bloco que repete a espessura dos traços do símbolo: em fundo escuro ele é lima; em fundo claro, tinta. No celular, o cabeçalho usa só o símbolo.</p>
+    <div class="logos">
+      <figure><img src="img/logotipo-claro.svg" alt="Logotipo IF-ENEM para fundos claros" width="420" height="137"><figcaption>Fundos claros · img/logotipo-claro.svg</figcaption></figure>
+      <figure class="e"><img src="img/logotipo-escuro.svg" alt="Logotipo IF-ENEM para fundos escuros" width="420" height="137"><figcaption>Fundos escuros · img/logotipo-escuro.svg</figcaption></figure>
+    </div>
+    <ul class="mono" style="margin-top:16px;padding-left:1.2em">
+      <li>Área de proteção: a largura de um traço do símbolo em volta de tudo.</li>
+      <li>Tamanho mínimo: símbolo 16 px; logotipo completo 96 px de largura.</li>
+      <li>Favicon: img/simbolo.svg · ícone do celular: img/apple-touch-icon.png</li>
+    </ul>
+  </section>
+
+  <section class="m-sec" aria-labelledby="s3">
+    <header class="secao-t"><span class="secao-n">03</span><h2 id="s3">Paleta</h2><span class="secao-meta">Lima protagonista</span></header>
+    <div class="paleta">
+      <div class="cor" style="background:#C6F04A;color:#171A17"><b>Acid Lime</b><span>#C6F04A · assinatura</span></div>
+      <div class="cor" style="background:#171A17;color:#F1F0E8"><b>Black Ink</b><span>#171A17 · texto e fundo escuro</span></div>
+      <div class="cor" style="background:#F1F0E8;color:#171A17"><b>Paper</b><span>#F1F0E8 · fundo claro</span></div>
+      <div class="cor" style="background:#315C42;color:#F1F0E8"><b>Deep Green</b><span>#315C42 · verde secundário</span></div>
+      <div class="cor" style="background:#D9DAD1;color:#171A17"><b>Concrete</b><span>#D9DAD1 · superfícies</span></div>
+      <div class="cor" style="background:#E36B4F;color:#171A17"><b>Signal Orange</b><span>#E36B4F · alertas</span></div>
+      <div class="cor" style="background:#A7B7A2;color:#171A17;border-right:0"><b>Muted Green</b><span>#A7B7A2 · secundário</span></div>
+    </div>
+    <h3 style="margin-top:32px">Contraste medido (WCAG 2.1)</h3>
+    <div class="tw"><table class="contraste"><thead><tr><th>Combinação</th><th>Razão</th><th>Uso</th></tr></thead><tbody>
+      <tr><td><span class="chip-cor" style="background:#171A17"></span>Tinta sobre papel</td><td>15,4:1</td><td>Texto no tema claro</td></tr>
+      <tr><td><span class="chip-cor" style="background:#171A17"></span>Tinta sobre lima</td><td>13,3:1</td><td>Botões e destaques</td></tr>
+      <tr><td><span class="chip-cor" style="background:#C6F04A"></span>Lima sobre tinta</td><td>13,3:1</td><td>Destaques no tema escuro e no cabeçalho</td></tr>
+      <tr><td><span class="chip-cor" style="background:#315C42"></span>Verde profundo sobre papel</td><td>6,7:1</td><td>Links no tema claro</td></tr>
+      <tr><td><span class="chip-cor" style="background:#4A514A"></span>Texto secundário sobre papel</td><td>7,2:1</td><td>Metadados e legendas</td></tr>
+      <tr><td><span class="chip-cor" style="background:#171A17"></span>Tinta sobre laranja</td><td>5,4:1</td><td>Alertas e erros</td></tr>
+      <tr><td><span class="chip-cor" style="background:#C6F04A"></span>Lima sobre papel</td><td>1,15:1</td><td>Nunca como texto: só preenchimento</td></tr>
+      <tr><td><span class="chip-cor" style="background:#E36B4F"></span>Laranja sobre papel</td><td>2,8:1</td><td>Nunca como texto: só preenchimento</td></tr>
+    </tbody></table></div>
+  </section>
+
+  <section class="m-sec" aria-labelledby="s4">
+    <header class="secao-t"><span class="secao-n">04</span><h2 id="s4">Tipografia</h2><span class="secao-meta">Três famílias, três papéis</span></header>
+    <div class="tipos">
+      <div class="tipo"><span class="mono">Space Grotesk · títulos, chamadas, números</span><span class="amostra-1">12/15 acertos</span></div>
+      <div class="tipo"><span class="mono">Inter · textos, questões, formulários, navegação</span><span class="amostra-2">Cada simulado sorteia questões reais do ENEM, sem repetir. O cronômetro segue o ritmo da prova: três minutos por questão.</span></div>
+      <div class="tipo"><span class="mono">IBM Plex Mono · cronômetro, identificadores, estatísticas</span><span class="amostra-3">QUESTÃO 07/15 · 21:34 de 45:00</span></div>
+    </div>
+  </section>
+
+  <section class="m-sec" aria-labelledby="s5">
+    <header class="secao-t"><span class="secao-n">05</span><h2 id="s5">Elementos</h2><span class="secao-meta">Função antes de enfeite</span></header>
+    <div class="demo">
+      <button class="btn" type="button">Começar simulado <span class="seta" aria-hidden="true">→</span></button>
+      <button class="btn sec" type="button">Ver desempenho</button>
+      <span class="pill g">Acertou</span><span class="pill r">Errou</span><span class="tag novo">Novo</span>
+      <div class="demo-cartao" aria-hidden="true"><span>A</span><span>B</span><span class="sel">C</span><span>D</span><span>E</span></div>
+      <div class="bar" style="width:240px"><i style="width:64%"></i></div>
+    </div>
+    <div class="regras" style="margin-top:32px">
+      <div><h3>Fazer</h3><ul><li>Numerar seções (01, 02, 03) com linhas finas e títulos grandes.</li><li>Usar o lima em chamadas, progresso e números de destaque.</li><li>Fotos em duotone (lima e tinta) para unificar imagens de origens diferentes.</li><li>Na área do simulado, reduzir a identidade: a questão é o centro.</li></ul></div>
+      <div><h3>Evitar</h3><ul><li>Lima ou laranja como cor de texto sobre fundo claro.</li><li>Telas inteiras em verde: o lima é acento, não fundo.</li><li>Cantos arredondados, sombras suaves e emojis.</li><li>Apresentar o IF-ENEM como produto oficial do IFPB.</li></ul></div>
+    </div>
+  </section>
+</main>
+<footer class="rodape"><div class="wrap"><p class="rodape-dir">&copy; 2026 IF-ENEM. Todos os direitos reservados a <b>Anderson Carneiro de Oliveira Araújo, Ismael de Sena Moreira, Lucas Henrique de Costa Francelino e David Harley Sarinho</b>.</p></div></footer>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico das imagens · IF-ENEM</title>
+<link rel="icon" type="image/svg+xml" href="img/simbolo.svg">
+<script>try{document.documentElement.dataset.tema=localStorage.getItem("ifenem_tema")||"claro"}catch(e){document.documentElement.dataset.tema="claro"}</script>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/componentes.css">
+<style>
+  body{display:block}
+  .d-topo{display:flex;align-items:center;gap:12px;padding:14px var(--gutter);background:var(--topo-bg);color:var(--topo-tx);border-bottom:3px solid var(--lima)}
+  main.wrap{padding-top:var(--e7);padding-bottom:var(--e8)}
+  .resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));border-top:2px solid var(--contorno);margin:var(--e5) 0}
+  .resumo div{padding:16px;border-bottom:1px solid var(--divisor);border-right:1px solid var(--divisor)}
+  .resumo b{display:block;font:700 2.5rem/1 var(--f-titulo);letter-spacing:-.04em}
+  .resumo span{font:500 var(--t-xs) var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;color:var(--texto-2)}
+  .estado{font:600 var(--t-xs) var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;white-space:nowrap}
+  .estado.ok{color:var(--acento-texto)} .estado.no{color:var(--alerta-texto)}
+  td code{word-break:break-all;background:transparent;padding:0}
+  .filtros{display:flex;flex-wrap:wrap;gap:8px;margin:var(--e4) 0}
+  .obs{font-size:var(--t-sm)}
+  .obs code{background:var(--superficie-2)}
+</style>
+</head>
+<body>
+<header class="d-topo"><span class="logo-sym"><svg viewBox="0 0 16 16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></header>
+<main class="wrap">
+  <p class="kicker">Ferramenta · diagnóstico</p>
+  <h1 class="titulo-pg">Imagens das questões</h1>
+  <p class="lead">Esta página pede ao navegador cada arquivo exatamente como o sistema monta o caminho (pasta, nome, acento e extensão). Se um arquivo não aparece, ela procura variações do nome para mostrar o que existe de fato. Abra-a pelo mesmo endereço onde o IF-ENEM roda.</p>
+  <div id="aviso-local"></div>
+  <div class="resumo" id="resumo" aria-live="polite"><div><b>…</b><span>testando</span></div></div>
+  <div class="filtros" role="group" aria-label="Filtrar">
+    <button class="chip on" type="button" data-f="todas">Todas</button>
+    <button class="chip" type="button" data-f="no">Só as não encontradas</button>
+    <button class="btn sec pq" type="button" onclick="testa()">Testar de novo</button>
+  </div>
+  <div class="tw" tabindex="0" role="region" aria-label="Arquivos das questões"><table><thead><tr><th>Ano</th><th>Nº</th><th>Arquivo procurado</th><th>Situação</th><th>Observação</th></tr></thead><tbody id="lista"></tbody></table></div>
+
+  <h2 style="margin-top:var(--e8)">Fotos usadas nas telas</h2>
+  <p class="muted">Se uma foto faltar, a tela mostra um bloco hachurado no lugar; nada quebra.</p>
+  <div class="tw" tabindex="0" role="region" aria-label="Fotos usadas nas telas"><table><thead><tr><th>Arquivo</th><th>Situação</th></tr></thead><tbody id="fotos"></tbody></table></div>
+</main>
+<script src="js/banco-dados.js"></script>
+<script>
+/* Só as fotos que o site realmente usa (js/tema.js e indexenem.html). */
+const FOTOS = ["aluno.jpg","biblioteca.jpg","simuladao.webp","videoaula.jpg","logo-info.jpg",
+  "geometriaplana.jpg","geometriaespacial.jpg","probabilidade.jpg","razaoproporcao.jpg","porcentagem.jpg","funcao.jpg","progressao.jpg","equacao.jpg",
+  "trigonometria.jpg","matematicageral.jpg","matematica.png","matematica2.jpg","matematica3.jpg","razao.jpg"];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const carrega = url => new Promise(res => { const im = new Image(); let feito = false;
+  const fim = ok => { if(!feito){ feito = true; res(ok); } };
+  im.onload = () => fim(true); im.onerror = () => fim(false); setTimeout(() => fim(false), 10000); im.src = url; });
+const trocaExt = a => a.replace(/\.(png|PNG)$/, m => m === ".png" ? ".PNG" : ".png");
+function variantes(arq){
+  const v = [], semAcento = arq.replace(/^questão/, "questao"), nfd = arq.normalize("NFD");
+  [[semAcento, "sem acento no prefixo"], [nfd, "acento gravado de outra forma (NFD, comum em arquivos vindos do Mac)"],
+   [trocaExt(arq), "extensão com outra caixa"], [trocaExt(semAcento), "sem acento e com a extensão em outra caixa"]]
+    .forEach(([nome, motivo]) => { if(nome !== arq && !v.some(x => x[0] === nome)) v.push([nome, motivo]); });
+  return v;
+}
+function sugestao(q, achado, motivo){
+  if(/sem acento/.test(motivo) && !/extensão/.test(motivo)) return `Existe como <code>${esc(achado)}</code>. Para o sistema achar, troque <code>PREFIXO_QUESTAO</code> para <code>"questao"</code> em js/banco-dados.js (ou renomeie este arquivo).`;
+  if(/NFD/.test(motivo)) return `Existe como <code>${esc(achado)}</code> com o "ã" gravado em dois caracteres. Renomeie o arquivo digitando o nome de novo no Windows.`;
+  return `Existe como <code>${esc(achado)}</code>. O sistema procura <code>${esc(q.arq)}</code>: no servidor (Linux) são arquivos diferentes. Confira a convenção do ano ${q.ano} em js/banco-dados.js.`;
+}
+async function testa(){
+  const L = document.getElementById("lista"); L.innerHTML = "";
+  let ok = 0; const falhas = [];
+  const linhas = BANCO.map(q => { const tr = document.createElement("tr"); tr.dataset.s = "…";
+    tr.innerHTML = `<td>${q.ano}</td><td>${q.num}</td><td><code>${esc(PASTA_QUESTOES + q.arq)}</code></td><td class="estado">testando</td><td class="obs"></td>`; L.appendChild(tr); return tr; });
+  await Promise.all(BANCO.map(async (q, i) => {
+    const tr = linhas[i], st = tr.children[3], obs = tr.children[4], url = caminhoQuestao(q);
+    if(await carrega(url)){ ok++; tr.dataset.s = "ok"; st.className = "estado ok"; st.textContent = "Encontrada"; obs.textContent = ""; return; }
+    tr.dataset.s = "no"; st.className = "estado no"; st.textContent = "Não encontrada"; falhas.push(q);
+    for(const [nome, motivo] of variantes(q.arq)){
+      if(await carrega(encodeURI(PASTA_QUESTOES + nome))){ obs.innerHTML = sugestao(q, nome, motivo); return; }
+    }
+    obs.textContent = "Nenhuma variação do nome foi encontrada na pasta. O arquivo pode estar faltando ou em outra pasta.";
+  }));
+  const anos = [...new Set(BANCO.map(q => q.ano))];
+  document.getElementById("resumo").innerHTML = `<div><b>${ok}/${BANCO.length}</b><span>encontradas</span></div>` +
+    anos.map(a => { const t = BANCO.filter(q => q.ano === a).length, f = falhas.filter(q => q.ano === a).length; return `<div><b>${t - f}/${t}</b><span>ENEM ${a}</span></div>`; }).join("") +
+    `<div><b>${falhas.length}</b><span>não encontradas</span></div>`;
+  aplicaFiltro();
+}
+function aplicaFiltro(){
+  const f = document.querySelector(".filtros .chip.on").dataset.f;
+  document.querySelectorAll("#lista tr").forEach(tr => tr.hidden = f === "no" && tr.dataset.s !== "no");
+}
+document.querySelectorAll(".filtros .chip").forEach(b => b.onclick = () => { document.querySelectorAll(".filtros .chip").forEach(x => x.classList.toggle("on", x === b)); aplicaFiltro(); });
+async function testaFotos(){
+  const T = document.getElementById("fotos");
+  T.innerHTML = FOTOS.map(f => `<tr><td><code>img/${esc(f)}</code></td><td class="estado">testando</td></tr>`).join("");
+  await Promise.all(FOTOS.map(async (f, i) => { const td = T.children[i].children[1], ok = await carrega(encodeURI("img/" + f));
+    td.className = "estado " + (ok ? "ok" : "no"); td.textContent = ok ? "Encontrada" : "Não encontrada"; }));
+}
+if(location.protocol === "file:" && /Windows/i.test(navigator.userAgent)){
+  document.getElementById("aviso-local").innerHTML = `<div class="msg warn"><b>Atenção:</b> você abriu o arquivo direto do Windows. O Windows não diferencia <code>.png</code> de <code>.PNG</code>, então este teste não consegue pegar erros de maiúsculas. Para validar de verdade, abra esta página no servidor onde o site será publicado (que é Linux e diferencia).</div>`;
+}
+testa(); testaFotos();
+</script>
+</body>
+</html>

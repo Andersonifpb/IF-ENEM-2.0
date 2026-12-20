@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Gerar hash do administrador · IF-ENEM</title>
+<link rel="icon" type="image/svg+xml" href="img/simbolo.svg">
+<script>try{document.documentElement.dataset.tema=localStorage.getItem("ifenem_tema")||"claro"}catch(e){document.documentElement.dataset.tema="claro"}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/componentes.css">
+<style>
+  body{display:block}
+  .d-topo{display:flex;align-items:center;gap:12px;padding:14px var(--gutter);background:var(--topo-bg);color:var(--topo-tx);border-bottom:3px solid var(--lima)}
+  .d-topo a{display:inline-flex;align-items:center;gap:12px;color:inherit;text-decoration:none}
+  main.wrap{max-width:640px;padding-top:var(--e7);padding-bottom:var(--e8)}
+  .card form > .btn{margin-top:var(--e5)}
+  #o{font:400 var(--t-sm)/1.5 var(--f-mono);word-break:break-all;min-height:88px}
+  .linha{margin:var(--e3) 0;padding:var(--e3) var(--e4);background:var(--superficie-2);font:400 var(--t-xs)/1.5 var(--f-mono);white-space:pre-wrap;word-break:break-all}
+  .acoes{display:flex;flex-wrap:wrap;align-items:center;gap:var(--e3);margin-top:var(--e3)}
+  #copiado{font:500 var(--t-xs) var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;color:var(--acento-texto)}
+  ol.passos-h{padding-left:1.2em} ol.passos-h li{margin:6px 0}
+</style>
+</head>
+<body>
+<header class="d-topo"><a href="indexenem.html" aria-label="IF-ENEM, voltar ao site"><span class="logo-sym"><svg viewBox="0 0 16 16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></a></header>
+<main class="wrap">
+  <p class="kicker">Ferramenta · administrador</p>
+  <h1 class="titulo-pg">Gerar hash da senha</h1>
+  <p class="lead">A senha é processada só neste navegador: não é enviada para lugar nenhum nem fica guardada.</p>
+
+  <div class="card forte">
+    <form id="f" novalidate>
+      <label class="f" for="s">Nova senha</label>
+      <input id="s" type="password" autocomplete="new-password" aria-describedby="s-dica">
+      <p id="s-dica" class="small muted">Mínimo de 8 caracteres. Uma frase longa é mais segura do que uma palavra curta com símbolos.</p>
+      <label class="f" for="s2">Repita a senha</label>
+      <input id="s2" type="password" autocomplete="new-password">
+      <div id="erro" role="alert"></div>
+      <button class="btn" type="submit" id="bt">Gerar hash</button>
+    </form>
+  </div>
+
+  <section id="res" hidden aria-labelledby="res-t">
+    <h2 id="res-t">Resultado</h2>
+    <label class="f" for="o">Hash gerado</label>
+    <textarea id="o" readonly rows="3"></textarea>
+    <div class="acoes"><button class="btn sec" type="button" onclick="copiar()">Copiar hash</button><span id="copiado" aria-live="polite"></span></div>
+    <h3>Onde colar</h3>
+    <ol class="passos-h">
+      <li>Abra <code>js/config-admin.js</code> num editor (por exemplo, o VS Code).</li>
+      <li>Cole o valor entre as aspas de <code>hash</code>. A linha deve ficar assim:</li>
+    </ol>
+    <pre class="linha" id="linha"></pre>
+    <p class="small muted">Não altere <code>sal</code> nem <code>iteracoes</code>: o hash só vale com esses mesmos valores. Depois de salvar, recarregue o site com Ctrl+F5.</p>
+  </section>
+</main>
+<script src="js/config-admin.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+function erro(t){ $("erro").innerHTML = t ? `<p class="msg err">${t}</p>` : ""; }
+async function gerar(){
+  const s = $("s").value, s2 = $("s2").value;
+  if(typeof hashAdmin !== "function" || typeof ADMIN !== "object"){ erro("Não encontrei <code>js/config-admin.js</code>. Ele precisa estar na pasta <code>js</code>, ao lado desta página."); return; }
+  if(s.length < 8){ erro("Use ao menos 8 caracteres."); $("s").focus(); return; }
+  if(s !== s2){ erro("As duas senhas não são iguais."); $("s2").focus(); return; }
+  erro(""); $("bt").disabled = true; $("bt").textContent = "Gerando…";
+  try{
+    const h = await hashAdmin(s);
+    $("o").value = h;
+    $("linha").textContent = `const ADMIN = { usuario:"${ADMIN.usuario}", sal:"${ADMIN.sal}", iteracoes:${ADMIN.iteracoes}, hash:"${h}" };`;
+    $("res").hidden = false; $("s").value = $("s2").value = ""; $("copiado").textContent = "";
+    $("res-t").setAttribute("tabindex", "-1"); $("res-t").focus();
+  }catch(e){ erro("O navegador não conseguiu calcular o hash. Abra esta página pelo endereço do site (http://localhost ou https)."); }
+  finally{ $("bt").disabled = false; $("bt").textContent = "Gerar hash"; }
+}
+async function copiar(){
+  const v = $("o").value; if(!v) return;
+  try{ await navigator.clipboard.writeText(v); }catch(e){ $("o").select(); document.execCommand && document.execCommand("copy"); }
+  $("copiado").textContent = "Copiado";
+}
+$("f").addEventListener("submit", e => { e.preventDefault(); gerar(); });
+</script>
+</body>
+</html>

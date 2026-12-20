@@ -1,0 +1,123 @@
+/* =====================================================================
+   tokens.css · IF-ENEM 2.0 · sistema de design
+   Fonte única de cores, tipografia, espaços, bordas, sombras, movimento,
+   camadas e temas. Para mudar a identidade, edite só este arquivo.
+   Ordem de carga: tokens.css → base.css → componentes.css → tema.css
+
+   Breakpoints (CSS não aceita variável em @media; use estes valores):
+     celular ≤ 480 · celular grande ≤ 768 · tablet ≤ 1024 · desktop ≥ 1025 · amplo ≥ 1440
+
+   Contrastes medidos (WCAG 2.1, mínimo 4,5:1 para texto e 3:1 para elementos):
+     claro  · tinta/papel 15,4 · texto-2/papel 7,2 · texto-2/concreto 5,8 · verde-prof/papel 6,7
+              tinta/lima 13,3 · tinta/laranja 5,4 · alerta-texto/papel 4,9 · borda de campo 3,7
+     escuro · papel/tinta 15,4 · texto-2/tinta 8,8 · lima/tinta 13,3 · alerta-texto/tinta 7,2
+              verde-suave/tinta 8,3 · borda de campo 4,7
+   NÃO usar como texto: lima sobre papel (1,15), laranja sobre papel (2,8),
+   verde-suave sobre papel (1,85). Lima e laranja são cores de preenchimento
+   no tema claro, sempre com texto em tinta por cima.
+   ===================================================================== */
+:root{
+  /* ---- paleta da marca ---- */
+  --lima:#C6F04A;        /* Acid Lime · protagonista */
+  --tinta:#171A17;       /* Black Ink */
+  --papel:#F1F0E8;       /* Paper */
+  --verde-prof:#315C42;  /* Deep Green · verde secundário */
+  --concreto:#D9DAD1;    /* Concrete · superfícies e divisões */
+  --laranja:#E36B4F;     /* Signal Orange · alertas, uso pontual */
+  --verde-suave:#A7B7A2; /* Muted Green · elementos secundários */
+
+  /* ---- tipografia ---- */
+  --f-titulo:"Space Grotesk","Helvetica Neue",Arial,sans-serif;
+  --f-texto:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+  --t-2xs:.6875rem;  /* 11px · rótulos da navegação inferior */
+  --t-xs:.75rem;     /* 12px · metadados em mono */
+  --t-sm:.875rem;    /* 14px */
+  --t-md:1rem;       /* 16px · texto */
+  --t-lg:1.1875rem;  /* 19px · lead */
+  --t-xl:clamp(1.375rem,1.1rem + 1.2vw,1.875rem);     /* títulos de seção */
+  --t-2xl:clamp(1.875rem,1.25rem + 2.8vw,3.25rem);   /* títulos de página */
+  --t-3xl:clamp(2.25rem,1.1rem + 5vw,4.75rem);      /* manchetes */
+  --t-hero:clamp(2.5rem,.9rem + 7vw,6.75rem);       /* tipografia monumental */
+  --t-num:clamp(3.25rem,1.6rem + 7.5vw,7.5rem);     /* números expressivos */
+  --lh-titulo:.94; --lh-texto:1.55;
+  --track-titulo:-.045em; --track-mono:.07em;
+  --peso-titulo:700; --peso-forte:600;
+
+  /* ---- espaços ---- */
+  --e1:4px; --e2:8px; --e3:12px; --e4:16px; --e5:24px; --e6:32px; --e7:48px; --e8:72px; --e9:112px;
+  --gutter:clamp(16px,3.2vw,40px);
+  --largura:1280px;
+  --leitura:66ch;
+  --alvo:44px;           /* altura mínima de alvos de toque */
+  --nav-inferior:64px;   /* altura da navegação inferior no celular */
+
+  /* ---- bordas, raios, sombras ---- */
+  --linha:1px; --borda:2px; --borda-forte:3px;
+  --raio:0;              /* brutalismo: cantos retos */
+  --sombra-dura:4px 4px 0 var(--contorno);
+  --sombra-dura-h:6px 6px 0 var(--contorno);
+  --sombra-acento:6px 6px 0 var(--lima);
+
+  /* ---- movimento ---- */
+  --mov-rapido:.12s; --mov:.22s; --mov-lento:.45s;
+  --ease:cubic-bezier(.2,.7,.2,1);
+
+  /* ---- camadas ---- */
+  --z-topo:40; --z-nav:45; --z-sim:30; --z-modal:60; --z-toast:70;
+}
+
+/* ---- tema claro (padrão) ---- */
+:root,:root[data-tema="claro"]{
+  color-scheme:light;
+  --bg:var(--papel);
+  --superficie:#E9E9E1;          /* cartões e blocos */
+  --superficie-2:var(--concreto); /* blocos secundários */
+  --campo:#FAF9F4;               /* campos de formulário */
+  --campo-borda:#7C8279;
+  --documento:#FBFAF5;           /* moldura das imagens das questões */
+  --texto:var(--tinta);
+  --texto-2:#4A514A;
+  --contorno:var(--tinta);       /* bordas de botões, cartões em destaque */
+  --divisor:#C2C4B8;             /* linhas finas decorativas */
+  --trilho:var(--campo);         /* fundo de barras de progresso */
+  --hachura:rgba(23,26,23,.16);
+  --acento:var(--lima); --sobre-acento:var(--tinta);
+  --acento-texto:var(--verde-prof);   /* lima não serve como texto no claro */
+  --alerta:var(--laranja); --sobre-alerta:var(--tinta);
+  --alerta-texto:#B3422A; --alerta-fundo:#F3D6CC;
+  --foco:var(--tinta); --foco-2:var(--lima);
+  --topo-bg:var(--tinta); --topo-tx:var(--papel); --topo-tx-2:#B9BEB2;
+  --bloco:var(--tinta); --sobre-bloco:var(--papel); --sobre-bloco-2:#B9BEB2;
+  --grafico-1:var(--verde-prof); --grafico-2:var(--verde-suave); --grafico-meta:#6B7267;
+  --selecao:var(--lima);
+}
+
+/* ---- tema escuro (opcional) ---- */
+:root[data-tema="escuro"]{
+  color-scheme:dark;
+  --bg:var(--tinta);
+  --superficie:#1F231F;
+  --superficie-2:#2A2F2A;
+  --campo:#111311;
+  --campo-borda:#7A827A;
+  --documento:#ECEBE2;
+  --texto:var(--papel);
+  --texto-2:#B4B9AD;
+  --contorno:#E8E7DE;
+  --divisor:#363C36;
+  --trilho:#2E342E;
+  --hachura:rgba(241,240,232,.12);
+  --acento:var(--lima); --sobre-acento:var(--tinta);
+  --acento-texto:var(--lima);
+  --alerta:var(--laranja); --sobre-alerta:var(--tinta);
+  --alerta-texto:#F08A70; --alerta-fundo:#3A2520;
+  --foco:var(--lima); --foco-2:var(--tinta);
+  --topo-bg:#0E100E; --topo-tx:var(--papel); --topo-tx-2:#A7B7A2;
+  --bloco:#0E100E; --sobre-bloco:var(--papel); --sobre-bloco-2:#A7B7A2;
+  --grafico-1:var(--lima); --grafico-2:var(--verde-suave); --grafico-meta:#7E867B;
+  --selecao:var(--verde-prof);
+}
+
+/* ---- nomes antigos que o app.js ainda cita em estilos inline (não use em código novo) ---- */
+:root{ --verde:var(--acento-texto); --bd:var(--divisor); }
