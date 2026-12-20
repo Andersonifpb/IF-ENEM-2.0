@@ -8,10 +8,10 @@
 .pg-cab{margin:0 0 var(--e7)}
 .pg-cab .lead{margin:0}
 
-/* ---------- imagem em duotone (lima + tinta) ---------- */
-.duotone{position:relative;overflow:hidden;background:var(--lima);isolation:isolate}
-.duotone img{display:block;width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.12);mix-blend-mode:multiply;
-  transition:filter var(--mov-lento) var(--ease)}
+/* ---------- fotos em cores naturais, sem filtro ----------
+   A classe continua se chamando .duotone porque é o nome usado no js/tema.js. */
+.duotone{position:relative;overflow:hidden;background:var(--superficie-2)}
+.duotone img{display:block;width:100%;height:100%;object-fit:cover;transition:transform var(--mov-lento) var(--ease)}
 .duotone.sem-foto{background:var(--superficie-2) repeating-linear-gradient(135deg,var(--hachura) 0 1px,transparent 1px 8px)}
 .duotone.sem-foto img{display:none}
 
@@ -93,7 +93,7 @@
   transition:transform var(--mov) var(--ease),box-shadow var(--mov) var(--ease)}
 .vid-destaque:hover{transform:translate(-3px,-3px);box-shadow:var(--sombra-acento);text-decoration:none}
 .vid-destaque figure{aspect-ratio:21/9}
-.vid-destaque:hover img,.acard:hover img,.bib-bloco:hover .bib-img img{filter:none;mix-blend-mode:normal}
+.vid-destaque:hover img,.acard:hover img,.bib-bloco:hover .bib-img img{transform:scale(1.03)}
 .vid-destaque-t{display:flex;flex-direction:column;gap:var(--e2);padding:var(--e5)}
 .vid-destaque-t b{font:var(--peso-titulo) var(--t-xl)/1.05 var(--f-titulo);letter-spacing:-.03em}
 .vid-destaque-t > span:not(.mono){color:var(--texto-2)}
@@ -122,7 +122,7 @@
 
 /* lado: foto do estudante e relógio (sempre visíveis no desktop) */
 .home-lado{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);border:var(--borda) solid var(--contorno)}
-.aluno-fig{min-height:132px}
+.aluno-fig{min-height:132px;background:transparent}
 .aluno-fig img{object-fit:contain}
 .relogio-bloco{display:flex;flex-direction:column;justify-content:center;gap:var(--e2);padding:var(--e4);background:var(--bloco);color:var(--sobre-bloco)}
 .relogio-bloco .mono{color:var(--sobre-bloco-2)}
