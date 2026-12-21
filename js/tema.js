@@ -1,6 +1,7 @@
 /* =====================================================================
    tema.js · IF-ENEM 2.0 · camada de apresentação
-   Carregar DEPOIS de app.js, config-admin.js e banco-dados.js.
+   Carregar DEPOIS de app.js, config-admin.js, banco-dados.js e videoaulas.js
+   (sem videoaulas.js a biblioteca funciona, só com os vídeos do app.js e do banco-dados.js).
    Redefine as telas mantendo os nomes de função, IDs, rotas e chaves de
    armazenamento do app.js. A lógica de sessão, sorteio, correção,
    resultados, notificações e armazenamento continua a mesma.
@@ -52,6 +53,28 @@ const nomeSim = n => n <= 15 ? "Rápido" : n <= 30 ? "Intermediário" : "Complet
    O nome do arquivo, o número e o ano vêm sempre do banco: assim um ajuste antigo
    não volta a apontar para um arquivo com nome errado (ex.: .png no lugar de .PNG). */
 const CAMPOS_EDITAVEIS = ["gab", "assunto", "dif"];
+/* Vídeo-aulas: o catálogo de js/videoaulas.js manda na ordem e nos títulos; depois vêm os vídeos extras do
+   banco-dados.js e os que o admin acrescentou. Um vídeo removido pelo admin fica em "removidos" e não volta. */
+const CATALOGO = typeof VIDEOAULAS !== "undefined" ? VIDEOAULAS : {};
+const FONTE_OBMEP = typeof FONTE_PORTAL !== "undefined" ? FONTE_PORTAL : "Portal da Matemática OBMEP";
+const URL_MODULO = typeof PORTAL_MODULO !== "undefined" ? PORTAL_MODULO : "https://portaldaobmep.impa.br/index.php/modulo/ver?modulo=";
+let REMOVIDOS = new Set();
+function juntarVideos(){
+  const hojeIso = new Date().toISOString().slice(0, 10), link = yt => "https://www.youtube.com/watch?v=" + yt;
+  const extras = typeof VIDEOS_EXTRAS !== "undefined" ? VIDEOS_EXTRAS : {};
+  BL.forEach(b => {
+    const antes = new Map(b.videos.map(v => [v.url, v])), lista = [];
+    const usa = (titulo, yt, fonte, renomeia) => { const url = link(yt);
+      if(REMOVIDOS.has(url) || lista.some(v => v.url === url)) return;
+      const v = antes.get(url) || { titulo, url, ok:true, verificado:hojeIso };
+      if(renomeia || !v.titulo) v.titulo = titulo;
+      if(fonte) v.fonte = fonte;
+      lista.push(v); antes.delete(url); };
+    ((CATALOGO[b.id] || {}).videos || []).forEach(([t, yt]) => usa(t, yt, FONTE_OBMEP, true));
+    (extras[b.id] || []).forEach(([t, yt]) => usa(t, yt, FONTE_OBMEP, false));
+    b.videos = [...lista, ...antes.values()];
+  });
+}
 const _carregarDados = carregarDados;
 carregarDados = function(){
   _carregarDados();
@@ -61,12 +84,11 @@ carregarDados = function(){
     if(a) CAMPOS_EDITAVEIS.forEach(k => { if(a[k] != null) q[k] = a[k]; });
     return q;
   });
-  Object.entries(VIDEOS_EXTRAS).forEach(([id, lista]) => { const b = BL.find(x => x.id === id); if(!b) return;
-    lista.forEach(([titulo, yt]) => { const url = "https://www.youtube.com/watch?v=" + yt;
-      if(!b.videos.some(v => v.url === url)) b.videos.push({ titulo, url, ok:true, verificado:new Date().toISOString().slice(0, 10) }); }); });
+  REMOVIDOS = new Set(o.removidos || []);
+  juntarVideos();
 };
 const _salvarDados = salvarDados;
-salvarDados = function(){ _salvarDados(); const o = Store.get("overrides", {}); o.versao = BANCO_VERSAO; Store.set("overrides", o); };
+salvarDados = function(){ _salvarDados(); const o = Store.get("overrides", {}); o.versao = BANCO_VERSAO; o.removidos = [...REMOVIDOS]; Store.set("overrides", o); };
 
 /* Sorteio sem repetição (Fisher-Yates) */
 iniciarSimulado = function(n){
@@ -192,7 +214,7 @@ vHome = function(){
   const u = usuarioAtual(); if(!u){ sair(); return ""; }
   const st = statsAluno(u.id), rs = resultados().filter(r => r.userId === u.id), ult = rs[rs.length - 1];
   const dif = topicosDificeis(st.topicos).map(d => d.id), agora = new Date(), ap = pct(st.ac, st.resp), sec = contador();
-  const totalVid = BL.reduce((s, b) => s + b.videos.filter(v => v.ok !== false && ytId(v.url)).length, 0);
+  const totalVid = BL.reduce((s, b) => s + visiveis(b).length, 0);
   const assunto = (b, i) => {
     const x = st.topicos[b.id], p = x ? pct(x.ac, x.total) : 0;
     const tag = !x ? ["novo", "Novo"] : dif.includes(b.id) && p < 70 ? ["er", "Revisar"] : p >= 70 ? ["ok", "Em dia"] : ["", "Praticar"];
@@ -462,10 +484,62 @@ function enviaSugestao(e){
 
 /* ---------- 12. Biblioteca de vídeo-aulas ---------- */
 const FONTES = [
-  { nome:"Portal da Matemática OBMEP", url:"https://www.youtube.com/@portalmatematicaobmep", txt:"Vídeo-aulas do IMPA/OBMEP, do ensino fundamental ao médio." },
-  { nome:"Portal da OBMEP", url:"https://portaldaobmep.impa.br/", txt:"Vídeo-aulas, apostilas e exercícios resolvidos de acesso gratuito." },
+  { nome:"Portal da Matemática OBMEP", url:"https://www.youtube.com/@portalmatematicaobmep", txt:"O canal de todas as aulas desta biblioteca, do IMPA e da OBMEP, do 6º ano ao ensino médio." },
+  { nome:"Portal da OBMEP", url:"https://portaldaobmep.impa.br/", txt:"Os mesmos módulos com material teórico, exercícios resolvidos, cadernos de exercícios e testes." },
+  { nome:"POTI · Polos Olímpicos de Treinamento Intensivo", url:"http://poti.impa.br/", txt:"Aulas e apostilas do IMPA para quem quer ir além do ENEM." },
+  { nome:"Clubes de Matemática da OBMEP", url:"http://clubes.obmep.org.br/", txt:"Desafios, salas de problemas e atividades para estudar em grupo." },
   { nome:"PIC OBMEP no YouTube", url:"https://www.youtube.com/PICOBMEP", txt:"Aulas do Programa de Iniciação Científica da OBMEP." }
 ];
+/* Vídeos que o YouTube indica como inexistentes (miniatura padrão de 120 px) somem da lista dos estudantes.
+   A marca fica neste navegador; o admin vê o aviso na página de vídeo-aulas. */
+const CHAVE_INDISP = "ifenem_vid_indisponivel";
+let INDISP = new Set();
+try { INDISP = new Set(JSON.parse(localStorage.getItem(CHAVE_INDISP) || "[]")); } catch(e){}
+const visivel = v => v.ok !== false && !!ytId(v.url) && !INDISP.has(ytId(v.url));
+const visiveis = b => b.videos.filter(visivel);
+const modulosDe = b => (CATALOGO[b.id] || {}).modulos || [];
+function vidMini(img){
+  if(!(img.naturalWidth > 0 && img.naturalWidth <= 120)) return;
+  const c = img.closest("[data-yt]"), id = c && c.dataset.yt; if(!id) return;
+  if(!INDISP.has(id)){ INDISP.add(id); try { localStorage.setItem(CHAVE_INDISP, JSON.stringify([...INDISP])); } catch(e){} }
+  if(!ehAdmin() && c.classList.contains("vid")) c.hidden = true;
+}
+function aulaCard(v, rotulo){
+  const id = ytId(v.url);
+  return `<button class="vid" type="button" data-yt="${id}" onclick="abrirAula(this.dataset.yt)">
+    <span class="th"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" decoding="async" onload="vidMini(this)" onerror="this.remove()"></span>
+    <span class="t">${rotulo ? `<span class="vid-n">${rotulo}</span>` : ""}<span class="vid-titulo">${esc(v.titulo)}</span>${v.bloco ? `<span class="muted">${esc(v.bloco.nome)}</span>` : ""}</span></button>`;
+}
+cardVideo = v => aulaCard(v, "");
+/* Sugestões: as primeiras aulas (na ordem de estudo) dos assuntos em que o estudante mais erra,
+   alternando os assuntos: com um só assunto difícil, vêm as aulas 1, 2, 3...; com dois, 1 de cada, depois 2 de cada */
+sugestoes = function(topicos, max = 6){
+  const dif = topicosDificeis(topicos).map(d => ({ d, b:bloco(d.id) })).filter(x => x.b), lista = [];
+  for(let k = 0; lista.length < max && dif.some(x => visiveis(x.b)[k]); k++)
+    dif.forEach(({ d, b }) => { const v = visiveis(b)[k]; if(v && lista.length < max) lista.push({ ...v, bloco:b, motivo:d }); });
+  if(lista.length) return { geral:false, lista };
+  const g = []; BL.forEach(b => { const v = visiveis(b)[0]; if(v) g.push({ ...v, bloco:b }); });
+  return { geral:true, lista:g.slice(0, max) };
+};
+/* Modal da aula: mostra a posição no assunto e leva à aula anterior ou à próxima sem fechar */
+function abrirAula(id, foco){
+  const b = BL.find(x => x.videos.some(v => ytId(v.url) === id));
+  const vs = b ? visiveis(b) : [], i = vs.findIndex(v => ytId(v.url) === id);
+  const v = i >= 0 ? vs[i] : (b && b.videos.find(x => ytId(x.url) === id)) || { titulo:"Vídeo-aula" };
+  const ant = i > 0 ? vs[i - 1] : null, prox = i >= 0 && i < vs.length - 1 ? vs[i + 1] : null;
+  const passo = (x, txt, cls) => x ? `<button class="btn sec pq ${cls}" type="button" onclick="abrirAula('${ytId(x.url)}','${cls}')">${txt}</button>` : `<span class="${cls}"></span>`;
+  const navegando = !!foco && !!$("#modal"), origem = modal.antes;
+  modal(`<div class="aula-topo"><div><p class="aula-k mono">${b ? `${i >= 0 ? `Aula ${dois(i + 1)} de ${dois(vs.length)} · ` : ""}${esc(b.nome)}` : "Vídeo-aula"}</p>
+      <h3 id="aula-t">${esc(v.titulo)}</h3></div><button class="btn sec pq" type="button" onclick="fechaModal()">Fechar <span aria-hidden="true">✕</span></button></div>
+    <iframe class="ytf" src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="${esc(v.titulo)}" allowfullscreen allow="accelerometer; encrypted-media; picture-in-picture"></iframe>
+    <div class="aula-nav">${passo(ant, '<span aria-hidden="true">←</span> Aula anterior', "aula-ant")}
+      <a class="small" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">Abrir no YouTube<span class="sr-only"> (abre em nova aba)</span> ↗</a>
+      ${passo(prox, 'Próxima aula <span aria-hidden="true">→</span>', "aula-prox")}</div>
+    ${v.fonte ? `<p class="aula-fonte small muted">Fonte: ${esc(v.fonte)}</p>` : ""}`, "aula-modal");
+  if(navegando){ modal.antes = origem;   /* ao fechar, o foco volta ao cartão que abriu a primeira aula */
+    const f = $(`#modal .btn.${foco}`) || $("#modal .aula-nav .btn"); if(f) f.focus({ preventScroll:true }); }
+}
+abrirVideo = id => abrirAula(id);
 const termoBusca = b => b.nome.split("·").pop().split("(")[0].trim();
 const buscaObmep = b => "https://www.youtube.com/@portalmatematicaobmep/search?query=" + encodeURIComponent(termoBusca(b));
 const FORMULARIO = n => `<section class="secao" aria-labelledby="h-form">${secaoT(n, "Formulário de Matemática", "PDF · 3 páginas", "h-form")}
@@ -477,20 +551,27 @@ const FORMULARIO = n => `<section class="secao" aria-labelledby="h-form">${secao
     </div>
     <div class="pdf-box"><iframe src="pdf/formulario-enem.pdf" title="Formulário de Matemática (PDF)" loading="lazy"></iframe></div>
   </div></section>`;
+const AULAS_NA_VISAO_GERAL = 4;
 vVideos = function(sel){
   const u = usuarioAtual(), st = u ? statsAluno(u.id) : { topicos:{} }, dif = topicosDificeis(st.topicos).map(d => d.id), sg = sugestoes(st.topicos, 4);
-  const vis = b => b.videos.filter(v => v.ok !== false && ytId(v.url)), total = BL.reduce((s, b) => s + vis(b).length, 0), sec = contador();
-  const blocoHtml = b => { const vs = vis(b), idx = BL.indexOf(b); return `<section class="bib-bloco prop-${idx % 4}${vs.length ? "" : " vazio"}" id="b-${b.id}" aria-labelledby="bt-${b.id}">
+  const total = BL.reduce((s, b) => s + visiveis(b).length, 0), sec = contador();
+  const blocoHtml = b => { const vs = visiveis(b), idx = BL.indexOf(b), mostra = sel ? vs : vs.slice(0, AULAS_NA_VISAO_GERAL), mods = modulosDe(b);
+    return `<section class="bib-bloco prop-${idx % 4}${vs.length ? "" : " vazio"}" id="b-${b.id}" aria-labelledby="bt-${b.id}">
       <figure class="bib-img duotone"><img src="${imgAssunto(b, idx)}" alt="" loading="lazy" decoding="async" onerror="${semFoto}"></figure>
       <div class="bib-conteudo">
-        <p class="bib-n">${dois(idx + 1)} · ${vs.length} ${vs.length === 1 ? "aula" : "aulas"}</p>
+        <p class="bib-n">${dois(idx + 1)} · ${vs.length} ${vs.length === 1 ? "aula" : "aulas"}${mods.length ? ` · ${esc(FONTE_OBMEP)}` : ""}</p>
         <h2 id="bt-${b.id}" class="bib-t">${esc(b.nome)}</h2>
         ${dif.includes(b.id) ? `<p><span class="pill r">Recomendado para você</span></p>` : ""}
-        ${vs.length ? `<div class="vgrid">${vs.map(cardVideo).join("")}</div>` : `<p class="empty">Vídeo-aulas deste assunto em breve.</p>`}
-        <a class="link-fonte" href="${buscaObmep(b)}" target="_blank" rel="noopener">Buscar "${esc(termoBusca(b))}" no Portal da Matemática OBMEP <span aria-hidden="true">→</span></a>
+        ${vs.length ? `${sel ? `<p class="bib-ordem">Siga a ordem: comece pela Aula 01. Com o vídeo aberto, o botão “Próxima aula” leva à seguinte.</p>` : ""}
+          <div class="vgrid${sel ? "" : " resumo"}">${mostra.map((v, i) => aulaCard(v, `Aula ${dois(i + 1)}`)).join("")}</div>
+          ${!sel && vs.length > mostra.length ? `<a class="btn sec bib-mais" href="#/videos/${b.id}">Ver as ${vs.length} aulas<span class="sr-only"> de ${esc(b.nome)}</span> <span class="seta" aria-hidden="true">→</span></a>` : ""}`
+          : `<p class="empty">Vídeo-aulas deste assunto em breve.</p>`}
+        ${mods.length
+          ? `<p class="bib-portal"><span class="bib-portal-k">No Portal da OBMEP, com teoria e exercícios:</span> ${mods.map(([n, nome]) => `<a href="${URL_MODULO}${n}" target="_blank" rel="noopener">${esc(nome)}<span class="sr-only"> (abre em nova aba)</span></a>`).join('<span class="bib-sep" aria-hidden="true"> · </span>')}</p>`
+          : `<a class="link-fonte" href="${buscaObmep(b)}" target="_blank" rel="noopener">Buscar "${esc(termoBusca(b))}" no Portal da Matemática OBMEP <span aria-hidden="true">→</span></a>`}
       </div></section>`; };
-  return `${cab("Vídeo-aulas", `Biblioteca · ${total} vídeo-aulas · ${BL.length} assuntos`, "Os conteúdos mais cobrados no ENEM, por assunto. Os vídeos vêm de instituições públicas e abrem aqui mesmo ou no site de origem.")}
-  <nav class="chips" aria-label="Assuntos">${BL.map(b => `<a class="chip${sel === b.id ? " on" : ""}" href="#/videos/${b.id}"${sel === b.id ? ' aria-current="page"' : ""}>${esc(b.nome)} <span class="mono">${vis(b).length}</span></a>`).join("")}${sel ? `<a class="chip" href="#/videos">Ver todos</a>` : ""}</nav>
+  return `${cab("Vídeo-aulas", `Biblioteca · ${total} vídeo-aulas · ${BL.length} assuntos`, "Os conteúdos mais cobrados no ENEM, por assunto e na ordem de estudo. As aulas são do Portal da Matemática OBMEP (IMPA), gratuitas, e abrem aqui mesmo.")}
+  <nav class="chips" aria-label="Assuntos">${BL.map(b => `<a class="chip${sel === b.id ? " on" : ""}" href="#/videos/${b.id}"${sel === b.id ? ' aria-current="page"' : ""}>${esc(b.nome)} <span class="mono">${visiveis(b).length}</span></a>`).join("")}${sel ? `<a class="chip" href="#/videos">Ver todos</a>` : ""}</nav>
   ${!sel && sg.lista.length ? `<section class="secao" aria-labelledby="h-sg">${secaoT(sec(), sg.geral ? "Para começar" : "Sugeridas para você", sg.geral ? "Uma aula por assunto" : "Pelos seus erros", "h-sg")}<div class="vgrid">${sg.lista.map(cardVideo).join("")}</div></section>` : ""}
   ${!sel ? FORMULARIO(sec()) : ""}
   ${!sel ? `<section class="secao" aria-labelledby="h-fontes">${secaoT(sec(), "Fontes abertas", "Instituições públicas", "h-fontes")}
@@ -534,7 +615,24 @@ const kAdmin = () => `Administração · ${TIPOS_ADMIN_CURTO[tipoAdmin()] || ""}
 const _aQuestoes = aQuestoes, _aVideos = aVideos, _aConfig = aConfig, _aVisao = aVisao, _aEstudantes = aEstudantes;
 aVisao = (...a) => comCab(_aVisao(...a), kAdmin(), "Painel") + sugestoesAdmin();
 const thAcoes = h => h.replace(/<th( class="noprint")?><\/th>/g, '<th$1><span class="sr-only">Ações</span></th>');
-aVideos = (...a) => !pode("videos") ? negado() : thAcoes(comCab(_aVideos(...a), kAdmin()))
+function removerVideo(bi, vi){
+  if(!confirm("Remover este vídeo?")) return;
+  const x = BL[bi].videos.splice(vi, 1)[0]; if(x) REMOVIDOS.add(x.url);
+  salvarDados(); render();
+}
+function restaurarVideos(){ REMOVIDOS.clear(); salvarDados(); render(); toast("Vídeos do catálogo restaurados."); }
+function conferirVideos(){ INDISP.clear(); try { localStorage.removeItem(CHAVE_INDISP); } catch(e){} render(); toast("As miniaturas serão conferidas de novo."); }
+const notaCatalogo = () => {
+  const nCat = Object.values(CATALOGO).reduce((s, c) => s + (c.videos || []).length, 0);
+  return `<p class="muted small">${nCat ? `${nCat} vídeos vêm do catálogo <code>js/videoaulas.js</code> (${esc(FONTE_OBMEP)}), na ordem de estudo. ` : ""}Os vídeos que você acrescentar aqui aparecem depois dos do catálogo.</p>
+    ${REMOVIDOS.size ? `<p class="msg">${REMOVIDOS.size} ${REMOVIDOS.size === 1 ? "vídeo do catálogo foi removido" : "vídeos do catálogo foram removidos"} neste navegador. <button class="btn sec pq" type="button" onclick="restaurarVideos()">Restaurar</button></p>` : ""}
+    ${INDISP.size ? `<p class="msg warn">${INDISP.size} ${INDISP.size === 1 ? "vídeo parece" : "vídeos parecem"} não existir mais no YouTube (miniatura padrão) e ${INDISP.size === 1 ? "está escondido" : "estão escondidos"} dos estudantes neste navegador. Confira o link e remova ou substitua. <button class="btn sec pq" type="button" onclick="conferirVideos()">Conferir de novo</button></p>` : ""}`;
+};
+aVideos = (...a) => !pode("videos") ? negado() : [...INDISP].reduce((h, id) => h.split(`href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">abrir ↗</a>`)
+    .join(`href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">abrir ↗</a> <span class="pill r">indisponível no YouTube?</span>`),
+  thAcoes(comCab(_aVideos(...a), kAdmin())))
+  .replace("(RNF11).</p>", () => "(RNF11).</p>" + notaCatalogo())
+  .replace(/onclick="delVid\(/g, 'onclick="removerVideo(')
   .replace(/placeholder="Título da aula"/g, 'placeholder="Título da aula" aria-label="Título da aula"')
   .replace(/placeholder="https:\/\/www\.youtube\.com\/watch\?v=\.\.\."/g, 'placeholder="https://www.youtube.com/watch?v=..." aria-label="Link do YouTube"')
   .replace('placeholder="Ícone (emoji)"', 'placeholder="Ícone (opcional)" aria-label="Ícone (opcional)"')

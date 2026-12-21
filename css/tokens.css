@@ -9,12 +9,20 @@
 
    Contrastes medidos (WCAG 2.1, mínimo 4,5:1 para texto e 3:1 para elementos):
      claro  · tinta/papel 15,4 · texto-2/papel 7,2 · texto-2/concreto 5,8 · verde-prof/papel 6,7
-              tinta/lima 13,3 · tinta/laranja 5,4 · alerta-texto/papel 4,9 · borda de campo 3,7
-     escuro · papel/tinta 15,4 · texto-2/tinta 8,8 · lima/tinta 13,3 · alerta-texto/tinta 7,2
-              verde-suave/tinta 8,3 · borda de campo 4,7
+              tinta/lima 13,3 · tinta/laranja 5,4 · alerta-texto/papel 6,8 · borda de campo/papel 4,2
+     escuro · papel/tinta 15,4 · texto-2/tinta 8,8 · lima/tinta 13,3 · alerta-texto/tinta 9,1
+              verde-suave/tinta 8,3 · borda de campo/tinta 5,6
    NÃO usar como texto: lima sobre papel (1,15), laranja sobre papel (2,8),
    verde-suave sobre papel (1,85). Lima e laranja são cores de preenchimento
    no tema claro, sempre com texto em tinta por cima.
+
+   Campo Orgânico (fundo vivo, js/campo-organico.js): o script marca onde há
+   texto e controles direto sobre o fundo, e ali o shader nunca deixa o fundo
+   mais escuro que --org-lum-min (claro) nem mais claro que --org-lum-max
+   (escuro); longe do texto valem os limites "-livre". O pior caso sob o texto é:
+     claro  (luminância ≥ 0,62) · texto 11,2 · texto-2 5,2 · verde-prof 4,9 · alerta-texto 5,0 · borda de campo 3,1
+     escuro (luminância ≤ 0,058) · texto 8,5 · texto-2 4,9 · lima 7,4 · alerta-texto 5,1 · borda de campo 3,1
+   Se mudar uma cor de texto, refaça a conta antes de mexer nesses limites.
    ===================================================================== */
 :root{
   /* ---- paleta da marca ---- */
@@ -65,6 +73,10 @@
 
   /* ---- camadas ---- */
   --z-topo:40; --z-nav:45; --z-sim:30; --z-modal:60; --z-toast:70;
+
+  /* ---- Campo Orgânico: comportamento padrão (cada página ajusta em tema.css) ----
+     intensidade 0–1 · velocidade (1 = normal) · opacidade 0–1 · interacao 0–1 (ondas e cursor) · movimento 0/1 */
+  --org-intensidade:.8; --org-velocidade:1; --org-opacidade:1; --org-interacao:1; --org-movimento:1;
 }
 
 /* ---- tema claro (padrão) ---- */
@@ -74,7 +86,7 @@
   --superficie:#E9E9E1;          /* cartões e blocos */
   --superficie-2:var(--concreto); /* blocos secundários */
   --campo:#FAF9F4;               /* campos de formulário */
-  --campo-borda:#7C8279;
+  --campo-borda:#6E746B;         /* 3:1 também sobre o Campo Orgânico */
   --documento:#FBFAF5;           /* moldura das imagens das questões */
   --texto:var(--tinta);
   --texto-2:#4A514A;
@@ -85,12 +97,23 @@
   --acento:var(--lima); --sobre-acento:var(--tinta);
   --acento-texto:var(--verde-prof);   /* lima não serve como texto no claro */
   --alerta:var(--laranja); --sobre-alerta:var(--tinta);
-  --alerta-texto:#B3422A; --alerta-fundo:#F3D6CC;
+  --alerta-texto:#943020; --alerta-fundo:#F3D6CC;
   --foco:var(--tinta); --foco-2:var(--lima);
   --topo-bg:var(--tinta); --topo-tx:var(--papel); --topo-tx-2:#B9BEB2;
   --bloco:var(--tinta); --sobre-bloco:var(--papel); --sobre-bloco-2:#B9BEB2;
   --grafico-1:var(--verde-prof); --grafico-2:var(--verde-suave); --grafico-meta:#6B7267;
   --selecao:var(--lima);
+  /* Campo Orgânico · verde orgânico: chão de sálvia, massas de verde e luz lima */
+  --org-base:#DCE8CE;            /* chão: sálvia clara */
+  --org-1:#C3D3B3;               /* sálvia */
+  --org-2:#D3E8B5;               /* verde suave */
+  --org-3:#A8D58F;               /* verde intermediário */
+  --org-4:#86C46F;               /* verde intenso */
+  --org-5:#8FAE89;               /* verde de profundidade */
+  --org-6:#D7EDA0;               /* massa de luz: lima clareado */
+  --org-luz:#C6F04A;             /* lima: brilhos pontuais e ondas */
+  --org-lum-min:.62; --org-lum-max:1;              /* sob texto e controles */
+  --org-lum-min-livre:.30; --org-lum-max-livre:1;  /* longe do texto */
 }
 
 /* ---- tema escuro (opcional) ---- */
@@ -100,7 +123,7 @@
   --superficie:#1F231F;
   --superficie-2:#2A2F2A;
   --campo:#111311;
-  --campo-borda:#7A827A;
+  --campo-borda:#8C948B;         /* 3:1 também sobre o Campo Orgânico */
   --documento:#ECEBE2;
   --texto:var(--papel);
   --texto-2:#B4B9AD;
@@ -111,12 +134,23 @@
   --acento:var(--lima); --sobre-acento:var(--tinta);
   --acento-texto:var(--lima);
   --alerta:var(--laranja); --sobre-alerta:var(--tinta);
-  --alerta-texto:#F08A70; --alerta-fundo:#3A2520;
+  --alerta-texto:#FFA48C; --alerta-fundo:#3A2520;
   --foco:var(--lima); --foco-2:var(--tinta);
   --topo-bg:#0E100E; --topo-tx:var(--papel); --topo-tx-2:#A7B7A2;
   --bloco:#0E100E; --sobre-bloco:var(--papel); --sobre-bloco-2:#A7B7A2;
   --grafico-1:var(--lima); --grafico-2:var(--verde-suave); --grafico-meta:#7E867B;
   --selecao:var(--verde-prof);
+  /* Campo Orgânico · verde profundo: base de tinta, massas de verde profundo e lima pontual */
+  --org-base:#0F1310;            /* chão: tinta */
+  --org-1:#142219;
+  --org-2:#183526;
+  --org-3:#22513A;               /* verde profundo */
+  --org-4:#275A3C;               /* verde profundo mais aceso */
+  --org-5:#1B2B20;               /* sombra verde */
+  --org-6:#2F6646;               /* massa de luz */
+  --org-luz:#C6F04A;             /* lima: só em pontos de luz, longe do texto */
+  --org-lum-min:0; --org-lum-max:.058;             /* sob texto e controles */
+  --org-lum-min-livre:0; --org-lum-max-livre:.80;  /* longe do texto */
 }
 
 /* ---- nomes antigos que o app.js ainda cita em estilos inline (não use em código novo) ---- */

@@ -52,15 +52,24 @@
   .demo-cartao span.sel{background:var(--lima);color:var(--tinta);transform:translate(-2px,-2px);box-shadow:4px 4px 0 var(--contorno)}
   table.contraste td,table.contraste th{white-space:normal}
   .chip-cor{display:inline-block;width:14px;height:14px;border:1px solid var(--contorno);vertical-align:-2px;margin-right:6px}
+  .campo-temas{display:grid;gap:var(--e4);grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin:var(--e5) 0}
+  .campo-temas figure{margin:0;border:var(--borda) solid var(--contorno);background:var(--bg)}
+  .campo-temas figcaption{padding:10px 14px;font:500 var(--t-xs) var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;border-bottom:var(--linha) solid var(--contorno)}
+  .campo-pal{display:grid;grid-template-columns:repeat(4,1fr)}
+  .campo-pal span{min-height:72px;padding:8px;display:flex;align-items:flex-end;font:500 var(--t-2xs)/1.25 var(--f-mono)}
+  @media (min-width:769px){.campo-pal{grid-template-columns:repeat(8,1fr)}}
+  .passos-onda{padding-left:1.2em;max-width:70ch}
+  .passos-onda li{margin:6px 0}
 </style>
 </head>
-<body>
+<body class="pronto" style="--org-intensidade:1">
 <header class="m-topo">
   <a class="brand" href="indexenem.html" aria-label="IF-ENEM, voltar à plataforma"><span class="logo-sym"><svg viewBox="0 0 16 16" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></a>
+  <button class="fundo-btn" id="fundo-btn" type="button" aria-label="Fundo em movimento" aria-pressed="true" title="Pausar o fundo animado" hidden></button>
   <button class="tema-btn" type="button" onclick="var t=document.documentElement.dataset.tema==='escuro'?'claro':'escuro';document.documentElement.dataset.tema=t;try{localStorage.setItem('ifenem_tema',t)}catch(e){}" aria-label="Alternar entre modo claro e escuro">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18M3 12h18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
 </header>
-<main class="wrap">
+<main class="wrap" id="app">
   <section class="m-hero">
     <p class="kicker">IF-ENEM · Identidade 2.0</p>
     <h1>Aprender. Praticar. <span class="destaque">Evoluir.</span></h1>
@@ -129,7 +138,7 @@
       <div class="cor" style="background:#A7B7A2;color:#171A17;border-right:0"><b>Muted Green</b><span>#A7B7A2 · secundário</span></div>
     </div>
     <h3 style="margin-top:32px">Contraste medido (WCAG 2.1)</h3>
-    <div class="tw"><table class="contraste"><thead><tr><th>Combinação</th><th>Razão</th><th>Uso</th></tr></thead><tbody>
+    <div class="tw" tabindex="0" role="region" aria-label="Tabela de contraste"><table class="contraste"><thead><tr><th>Combinação</th><th>Razão</th><th>Uso</th></tr></thead><tbody>
       <tr><td><span class="chip-cor" style="background:#171A17"></span>Tinta sobre papel</td><td>15,4:1</td><td>Texto no tema claro</td></tr>
       <tr><td><span class="chip-cor" style="background:#171A17"></span>Tinta sobre lima</td><td>13,3:1</td><td>Botões e destaques</td></tr>
       <tr><td><span class="chip-cor" style="background:#C6F04A"></span>Lima sobre tinta</td><td>13,3:1</td><td>Destaques no tema escuro e no cabeçalho</td></tr>
@@ -161,10 +170,49 @@
     </div>
     <div class="regras" style="margin-top:32px">
       <div><h3>Fazer</h3><ul><li>Numerar seções (01, 02, 03) com linhas finas e títulos grandes.</li><li>Usar o lima em chamadas, progresso e números de destaque.</li><li>Fotos nas cores naturais, sem filtro, em recortes retos.</li><li>Na área do simulado, reduzir a identidade: a questão é o centro.</li></ul></div>
-      <div><h3>Evitar</h3><ul><li>Lima ou laranja como cor de texto sobre fundo claro.</li><li>Telas inteiras em verde: o lima é acento, não fundo.</li><li>Cantos arredondados, sombras suaves e emojis.</li><li>Apresentar o IF-ENEM como produto oficial do IFPB.</li></ul></div>
+      <div><h3>Evitar</h3><ul><li>Lima ou laranja como cor de texto sobre fundo claro.</li><li>Lima como fundo de tela inteira: no Campo Orgânico ele é só luz pontual.</li><li>Cantos arredondados, sombras suaves e emojis.</li><li>Apresentar o IF-ENEM como produto oficial do IFPB.</li></ul></div>
+    </div>
+  </section>
+
+  <section class="m-sec" aria-labelledby="s6">
+    <header class="secao-t"><span class="secao-n">06</span><h2 id="s6">Campo Orgânico</h2><span class="secao-meta">O fundo vivo da plataforma</span></header>
+    <p class="lead" style="max-width:62ch">O fundo deixa de ser uma página neutra. Massas de verde em camadas, com sombra, profundidade e luz difusa, se deslocam devagar e reagem ao clique e ao toque como uma superfície líquida. Clique ou toque numa área vazia desta página para ver; o botão de pausa no topo para o movimento.</p>
+    <div class="campo-temas">
+      <figure><figcaption>Claro · verde orgânico</figcaption><div class="campo-pal">
+        <span style="background:#DCE8CE;color:#171A17">chão #DCE8CE</span><span style="background:#C3D3B3;color:#171A17">sálvia #C3D3B3</span><span style="background:#D3E8B5;color:#171A17">suave #D3E8B5</span><span style="background:#A8D58F;color:#171A17">médio #A8D58F</span>
+        <span style="background:#86C46F;color:#171A17">intenso #86C46F</span><span style="background:#8FAE89;color:#171A17">fundo #8FAE89</span><span style="background:#D7EDA0;color:#171A17">massa de luz #D7EDA0</span><span style="background:#C6F04A;color:#171A17">luz #C6F04A</span>
+      </div></figure>
+      <figure><figcaption>Escuro · verde profundo</figcaption><div class="campo-pal">
+        <span style="background:#0F1310;color:#F1F0E8">chão #0F1310</span><span style="background:#142219;color:#F1F0E8">#142219</span><span style="background:#183526;color:#F1F0E8">#183526</span><span style="background:#22513A;color:#F1F0E8">profundo #22513A</span>
+        <span style="background:#275A3C;color:#F1F0E8">aceso #275A3C</span><span style="background:#1B2B20;color:#F1F0E8">sombra #1B2B20</span><span style="background:#2F6646;color:#F1F0E8">massa de luz #2F6646</span><span style="background:#C6F04A;color:#171A17">luz #C6F04A</span>
+      </div></figure>
+    </div>
+    <p class="small muted">As cores ficam em <code>css/tokens.css</code> (<code>--org-*</code>), uma lista para cada tema.</p>
+    <h3 style="margin-top:32px">Leitura em primeiro lugar</h3>
+    <p style="max-width:66ch">O fundo nunca passa por cima do conteúdo. Cartões, formulários, a moldura da questão e o cartão de entrar têm cor própria. Onde o texto fica direto sobre o fundo, o desenho segura a luminância: no claro, nunca mais escuro que 0,62; no escuro, nunca mais claro que 0,058. Ali o lima não acende no tema escuro. Longe do texto, as massas, as sombras e as luzes aparecem com toda a força.</p>
+    <h3 style="margin-top:32px">Intensidade por página</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Intensidade do fundo por página"><table><thead><tr><th>Página</th><th>Intensidade</th><th>Velocidade</th><th>Ondas e cursor</th></tr></thead><tbody>
+      <tr><td>Início, Entrar, Criar conta</td><td>1,0</td><td>1</td><td>sim</td></tr>
+      <tr><td>Simulados, Resultado, Perfil, Vídeo-aulas, Avisos</td><td>0,8</td><td>1</td><td>sim</td></tr>
+      <tr><td>Área da questão, durante o simulado</td><td>0,38</td><td>0,45</td><td>não</td></tr>
+      <tr><td>Administração</td><td>0,5</td><td>1</td><td>suaves (0,5)</td></tr>
+    </tbody></table></div>
+    <p class="small muted">Ajuste em <code>css/tema.css</code> com <code>--org-intensidade</code>, <code>--org-velocidade</code>, <code>--org-opacidade</code>, <code>--org-interacao</code> e <code>--org-movimento</code>.</p>
+    <h3 style="margin-top:32px">Ondulação por clique e toque</h3>
+    <ol class="passos-onda">
+      <li><b>Gota:</b> a superfície afunda no ponto exato do contato.</li>
+      <li><b>Frente:</b> uma onda irregular se espalha e desloca as massas por onde passa.</li>
+      <li><b>Luz:</b> cristas finas de luz e uma leve mudança de tom acompanham a onda.</li>
+      <li><b>Retorno:</b> em cerca de quatro segundos, a composição volta ao que era.</li>
+      <li><b>Limite:</b> no máximo quatro ondas ao mesmo tempo; cliques repetidos no mesmo lugar não se somam.</li>
+    </ol>
+    <div class="regras" style="margin-top:32px">
+      <div><h3>Fazer</h3><ul><li>Deixar o fundo sempre atrás; áreas de leitura com cor própria.</li><li>Usar o lima só como luz: bordas iluminadas e cristas das ondas.</li><li>Na prova, fundo calmo e sem ondas.</li><li>Mudar cores e intensidades só nos tokens e em tema.css.</li></ul></div>
+      <div><h3>Evitar</h3><ul><li>Lima como massa grande ou como fundo de tela.</li><li>Círculos concêntricos, ondas rápidas e brilho neon.</li><li>Tirar o limite de luminância para "ganhar cor".</li><li>Um fundo diferente, feito à parte, em cada página.</li></ul></div>
     </div>
   </section>
 </main>
 <footer class="rodape"><div class="wrap"><p class="rodape-dir">&copy; 2026 IF-ENEM. Todos os direitos reservados a <b>Anderson Carneiro de Oliveira Araújo, Ismael de Sena Moreira, Lucas Henrique de Costa Francelino e David Harley Sarinho</b>.</p></div></footer>
+<script src="js/campo-organico.js"></script>
 </body>
 </html>

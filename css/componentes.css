@@ -1,12 +1,36 @@
 /* =====================================================================
    componentes.css · IF-ENEM 2.0 · componentes compartilhados
-   Cabeçalho, navegação, botões, campos, cartões, números, tabelas,
+   Fundo (Campo Orgânico), cabeçalho, navegação, botões, campos, cartões, números, tabelas,
    etiquetas, progresso, chips, vídeos, mensagens, modal, toast, rodapé.
    Usa só variáveis de tokens.css.
    ===================================================================== */
 
-/* ---------- cabeçalho ---------- */
-header.top{position:sticky;top:0;z-index:var(--z-topo);background:var(--topo-bg);color:var(--topo-tx);
+/* ---------- Campo Orgânico: o fundo vivo da plataforma ----------
+   O desenho é feito por js/campo-organico.js num canvas fixo, atrás de tudo e sem receber cliques.
+   body::before é a versão estática, com as mesmas cores: aparece sem WebGL e enquanto o primeiro
+   quadro não fica pronto. Só usa cores que respeitam os limites de luminância de tokens.css. */
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background:radial-gradient(62% 58% at 6% 20%,var(--org-1),transparent 70%),radial-gradient(60% 52% at 90% 6%,var(--org-2),transparent 70%),
+    radial-gradient(54% 50% at 58% 86%,var(--org-3),transparent 72%),var(--org-base)}
+:root[data-tema="escuro"] body::before{
+  background:radial-gradient(62% 58% at 6% 20%,var(--org-1),transparent 70%),radial-gradient(60% 52% at 90% 6%,var(--org-2),transparent 70%),
+    radial-gradient(54% 50% at 58% 86%,var(--org-5),transparent 72%),var(--org-base)}
+@media (orientation:portrait){
+  body::before{background:radial-gradient(90% 42% at 0% 12%,var(--org-1),transparent 70%),radial-gradient(90% 36% at 100% 38%,var(--org-2),transparent 70%),
+    radial-gradient(90% 38% at 18% 70%,var(--org-3),transparent 72%),var(--org-base)}
+  :root[data-tema="escuro"] body::before{background:radial-gradient(90% 42% at 0% 12%,var(--org-1),transparent 70%),radial-gradient(90% 36% at 100% 38%,var(--org-2),transparent 70%),
+    radial-gradient(90% 38% at 18% 70%,var(--org-5),transparent 72%),var(--org-base)}
+}
+#campo-organico{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh;z-index:-1;display:block;pointer-events:none;
+  opacity:0;transition:opacity .9s var(--ease)}
+#campo-organico.visivel{opacity:var(--org-opacidade)}
+
+/* ---------- cabeçalho ----------
+   As barras fixas sobre o Campo Orgânico (cabeçalho, menu inferior do celular, barra da questão e
+   barra de ações da questão) usam fundo 99,6% opaco. A diferença não se vê, mas evita um defeito
+   do Chromium sem composição por GPU: quando uma camada 100% opaca cobre parte do canvas WebGL,
+   ele recorta o lado errado do canvas e aparece uma faixa preta na borda oposta da tela. */
+header.top{position:sticky;top:0;z-index:var(--z-topo);background:var(--topo-bg);background-color:color-mix(in srgb,var(--topo-bg) 99.6%,transparent);color:var(--topo-tx);
   border-bottom:var(--borda-forte) solid var(--lima)}
 header.top .wrap{display:flex;align-items:center;gap:var(--e3) var(--e5);min-height:64px;padding-top:var(--e2);padding-bottom:var(--e2)}
 header.top :focus-visible{outline-color:var(--lima)}
@@ -49,13 +73,17 @@ nav.menu .rot{white-space:nowrap}
   font:var(--peso-titulo) 1rem/1 var(--f-titulo)}
 .avatar.g{width:112px;height:112px;font-size:3rem}
 .avatar img{width:100%;height:100%;object-fit:cover;display:block}
-.sair,.tema-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--e2);min-height:40px;padding:0 var(--e3);
+.sair,.tema-btn,.fundo-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--e2);min-height:40px;padding:0 var(--e3);
   background:transparent;color:var(--topo-tx);border:var(--linha) solid rgba(241,240,232,.55);font:500 var(--t-sm)/1 var(--f-texto);
   transition:background-color var(--mov-rapido),color var(--mov-rapido),border-color var(--mov-rapido)}
-.sair:hover,.tema-btn:hover{background:var(--lima);color:var(--tinta);border-color:var(--lima)}
+.sair:hover,.tema-btn:hover,.fundo-btn:hover{background:var(--lima);color:var(--tinta);border-color:var(--lima)}
 .sair .ico{width:18px;height:18px}
-.tema-btn{order:4;width:40px;padding:0;flex:none;margin-left:auto}
+.tema-btn,.fundo-btn{order:4;width:40px;padding:0;flex:none;margin-left:auto}
 .tema-btn svg{width:20px;height:20px}
+/* botão que pausa o Campo Orgânico (js/campo-organico.js); some quando o sistema pede menos movimento */
+.fundo-btn svg{width:16px;height:16px}
+.fundo-btn[hidden]{display:none}
+.fundo-btn:not([hidden]) ~ .tema-btn{margin-left:0}
 
 /* telas médias: cabeçalho compacto para a navegação caber em uma linha */
 @media (min-width:769px) and (max-width:1199px){
@@ -79,7 +107,7 @@ nav.menu .rot{white-space:nowrap}
   .sair{order:5;width:40px;padding:0}
   .sair span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   nav.menu{position:fixed;left:0;right:0;bottom:0;z-index:var(--z-nav);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;
-    background:var(--topo-bg);border-top:var(--linha) solid rgba(241,240,232,.18);padding-bottom:env(safe-area-inset-bottom)}
+    background:var(--topo-bg);background-color:color-mix(in srgb,var(--topo-bg) 99.6%,transparent);border-top:var(--linha) solid rgba(241,240,232,.18);padding-bottom:env(safe-area-inset-bottom)}
   nav.menu a{flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:var(--nav-inferior);padding:var(--e2) 2px;
     color:var(--topo-tx-2);font:500 var(--t-2xs)/1.1 var(--f-texto);text-align:center}
   nav.menu a::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;background:transparent}
