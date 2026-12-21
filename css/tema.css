@@ -202,6 +202,75 @@ body.rota-admin{--org-intensidade:.5;--org-interacao:.5}
 .qmiss{display:flex;flex-direction:column;gap:var(--e2);width:100%;padding:var(--e5);border:var(--borda) dashed var(--laranja);color:var(--texto)}
 .qmiss code{display:block;padding:var(--e2);word-break:break-all;background:var(--campo)}
 @media (min-width:769px){.doc{padding:var(--e5)}}
+/* zoom: botão "Ampliar" ao lado dos dados da questão; a própria imagem também abre a lupa */
+.q-cab{display:flex;align-items:center;justify-content:space-between;gap:var(--e3);margin:0 0 var(--e3)}
+.q-cab .q-meta{margin:0}
+.q-ampliar{flex:none;min-height:var(--alvo)}
+.q-ampliar .ico-lupa{width:18px;height:18px}
+.doc img[onclick]{cursor:zoom-in}
+.res-q{display:block;margin-top:4px;font:500 var(--t-2xs)/1.3 var(--f-mono);color:var(--texto-2);white-space:nowrap}
+
+/* ---------- Lupa: a questão em tela cheia, com zoom ----------
+   Moldura escura nos dois temas (como um leitor de documentos): a folha branca da questão fica em destaque. */
+html.com-lupa,html.com-lupa body{overflow:hidden}
+.lupa{position:fixed;inset:0;z-index:var(--z-modal);display:flex;flex-direction:column;background:#2A2E2A;color:#F1F0E8;
+  font-family:var(--f-texto)}
+.lupa-barra,.lupa-base{display:flex;align-items:center;gap:var(--e2) var(--e3);background:#171A17;padding:var(--e2) var(--e3)}
+.lupa-barra{padding-top:calc(var(--e2) + env(safe-area-inset-top));border-bottom:var(--linha) solid rgba(241,240,232,.16)}
+.lupa-base{flex-wrap:wrap;justify-content:space-between;padding-bottom:calc(var(--e2) + env(safe-area-inset-bottom));border-top:var(--linha) solid rgba(241,240,232,.16)}
+.lupa-id{flex:1;min-width:0}
+.lupa-t{margin:0;font:var(--peso-forte) var(--t-md)/1.2 var(--f-titulo);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lupa-d{margin:2px 0 0;font:500 var(--t-2xs)/1.3 var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;color:#BFC3BA;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lupa-zoom{display:flex;align-items:center;gap:4px}
+.lupa-b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:var(--alvo);min-height:var(--alvo);padding:0 var(--e3);
+  background:transparent;color:inherit;border:var(--linha) solid rgba(241,240,232,.38);border-radius:0;font:var(--peso-forte) var(--t-sm)/1 var(--f-titulo);cursor:pointer}
+.lupa-b:not(.txt){padding:0}
+.lupa-b svg{width:20px;height:20px}
+.lupa-b:hover:not(:disabled){border-color:var(--lima);color:var(--lima)}
+.lupa-b:disabled{opacity:.38;cursor:default}
+.lupa :focus-visible{outline:3px solid var(--lima);outline-offset:2px}
+.lupa-nivel{min-width:5ch;text-align:center;font:500 var(--t-sm)/1 var(--f-mono)}
+.lupa-area{position:relative;flex:1;min-height:0;display:flex}
+.lupa-palco{flex:1;min-width:0;display:flex;overflow:auto;padding:var(--e3);overscroll-behavior:contain;touch-action:none;
+  -webkit-user-select:none;user-select:none;cursor:grab}
+.lupa-palco.arrastando{cursor:grabbing}
+.lupa .lupa-palco:focus-visible{outline-offset:-3px}
+.lupa-folha{flex:none;margin:auto;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.25),0 10px 30px rgba(0,0,0,.35)}
+.lupa-folha img{display:block;max-width:none;height:auto;-webkit-user-drag:none}
+.lupa-dica{position:absolute;left:50%;bottom:var(--e3);transform:translateX(-50%);max-width:calc(100% - 2 * var(--e3));margin:0;padding:var(--e2) var(--e3);
+  background:rgba(23,26,23,.92);color:#F1F0E8;font:500 var(--t-2xs)/1.4 var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;
+  text-align:center;pointer-events:none;transition:opacity .4s var(--ease)}
+.lupa-area.usou .lupa-dica{opacity:0}
+.lupa-hd{position:absolute;top:var(--e2);right:calc(var(--e3) + 6px);padding:4px 8px;background:var(--lima);color:var(--tinta);
+  font:600 var(--t-2xs)/1 var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;pointer-events:none}
+.lupa-erro{position:absolute;inset:var(--e4);display:flex;flex-direction:column;justify-content:center;gap:var(--e2);padding:var(--e5);
+  background:#171A17;border:var(--borda) dashed var(--laranja)}
+.lupa-erro code{word-break:break-all;color:#BFC3BA}
+.lupa-erro[hidden]{display:none}
+.lupa-resp{display:flex;align-items:center;gap:var(--e3);margin:0;padding:0;border:0;min-width:0}
+.lupa-resp legend{float:left;margin-right:var(--e3);font:500 var(--t-2xs)/1.2 var(--f-mono);letter-spacing:var(--track-mono);text-transform:uppercase;color:#BFC3BA}
+.lupa-alts{display:flex;gap:6px}
+.lupa .alt span[aria-hidden]{width:var(--alvo);height:var(--alvo);max-height:none;aspect-ratio:auto;background:transparent;color:#F1F0E8;
+  border:var(--linha) solid rgba(241,240,232,.45);box-shadow:none;transform:none;font:var(--peso-titulo) var(--t-md)/1 var(--f-titulo)}
+.lupa .alt:hover span[aria-hidden]{border-color:var(--lima)}
+.lupa .alt.sel span[aria-hidden],.lupa .alt input:checked + span{background:var(--lima);color:var(--tinta);border-color:var(--lima);transform:none;box-shadow:none}
+.lupa .alt input:focus-visible + span{outline:3px solid var(--lima);outline-offset:2px}
+.lupa-nav{display:flex;align-items:center;gap:var(--e2);margin-left:auto}
+.lupa-pos{min-width:6ch;text-align:center;font:500 var(--t-xs)/1 var(--f-mono);color:#BFC3BA}
+@media (max-width:640px){
+  .lupa-barra{flex-wrap:wrap}
+  .lupa-id{flex-basis:calc(100% - 120px)}
+  .lupa-zoom{order:3;flex:1;justify-content:space-between}
+  .lupa-zoom .lupa-b.txt{flex:1}
+  .lupa-resp{flex:1 1 100%;justify-content:space-between}
+  .lupa-resp legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .lupa-alts{flex:1;justify-content:space-between}
+  .lupa .alt span[aria-hidden]{width:min(56px,17vw)}
+  .lupa-nav{flex:1 1 100%;justify-content:space-between}
+}
+@media (prefers-reduced-motion:reduce){.lupa-dica{transition:none}}
+@media print{.lupa{display:none}}
 
 /* cartão-resposta */
 .cartao{margin:var(--e5) 0 0}
