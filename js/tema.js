@@ -288,6 +288,8 @@ vSimulado = function(){
   const resp = Object.keys(sim.resp).length, pos = sim.idx + 1, ultima = sim.idx === total - 1;
   const dec = Math.floor((Date.now() - sim.inicio) / 1000), rec = total * 180;
   const aberto = vSimulado.mapa ?? matchMedia("(min-width:1025px)").matches;
+  const prox = QS.find(x => x.n === sim.ids[sim.idx + 1]);
+  if(prox) setTimeout(() => { const i = new Image(); i.decoding = "async"; i.src = urlImg(prox); }, 400);   // a próxima já fica pronta
   return `<section class="sim" aria-labelledby="sim-t">
     <h1 id="sim-t" class="sr-only">Simulado de ${total} questões</h1>
     <div class="sim-topo">
@@ -298,8 +300,9 @@ vSimulado = function(){
     </div>
     <div class="sim-corpo">
       <div class="sim-q">
-        <p class="q-meta">ENEM ${q.ano} · Caderno ${esc(q.caderno || "")} · Questão ${q.num || q.n}</p>
-        <figure class="doc carregando"><img src="${urlImg(q)}" alt="Enunciado e alternativas da questão ${pos} (ENEM ${q.ano}, número ${q.num || q.n})" decoding="async" fetchpriority="high" onload="this.parentNode.classList.remove('carregando')" onerror="imgQuestaoFalhou(this)"></figure>
+        <div class="q-cab"><p class="q-meta">ENEM ${q.ano} · Caderno ${esc(q.caderno || "")} · Questão ${q.num || q.n}</p>
+          <button class="btn sec pq q-ampliar" type="button" onclick="lupaSimulado()" aria-keyshortcuts="Z">${ICONE_LUPA}Ampliar<span class="sr-only"> a questão (zoom)</span></button></div>
+        <figure class="doc carregando"><img src="${urlImg(q)}" data-n="${q.n}" alt="Enunciado e alternativas da questão ${pos} (ENEM ${q.ano}, número ${q.num || q.n})" decoding="async" fetchpriority="high" onclick="lupaSimulado()" onload="questaoCarregou(this)" onerror="imgQuestaoFalhou(this)"></figure>
         <fieldset class="cartao">
           <legend>Sua resposta${marcada ? `: <b>${marcada}</b>` : ""}</legend>
           <div class="cartao-alts">${LETRAS.map(L => `<label class="alt${marcada === L ? " sel" : ""}"><input type="radio" name="alt" value="${L}"${marcada === L ? " checked" : ""} onchange="marcar('${L}')"><span aria-hidden="true">${L}</span><span class="sr-only">Alternativa ${L}</span></label>`).join("")}</div>
@@ -310,7 +313,7 @@ vSimulado = function(){
           ${ultima ? `<button class="btn" type="button" onclick="confirmaFim()">Finalizar <span class="seta" aria-hidden="true">→</span></button>`
                    : `<button class="btn" type="button" onclick="navSim(${sim.idx + 1})">Próxima <span class="seta" aria-hidden="true">→</span></button>`}
         </div>
-        <p class="atalhos">Teclas A–E marcam a resposta · setas ← → mudam de questão</p>
+        <p class="atalhos">Teclas A–E marcam a resposta · Z amplia a questão · setas ← → mudam de questão</p>
       </div>
       <details class="mapa"${aberto ? " open" : ""} ontoggle="vSimulado.mapa=this.open">
         <summary><span>Mapa das questões</span> <b>${resp}/${total}</b></summary>
@@ -345,6 +348,269 @@ function atualizaCron(){
   if(b) b.textContent = fmtTempo(dec);
 }
 setInterval(atualizaCron, 1000);
+
+/* ---------- 9b. Lupa: zoom nas questões ----------
+   A imagem da questão abre em tela cheia, com zoom de verdade:
+   · celular: pinça e toque duplo; arrastar com o dedo move a imagem
+   · computador: Ctrl + roda do mouse (ou pinça no touchpad), clique duplo e arrastar com o mouse
+   · teclado: + e − (zoom), 0 (ajustar à largura), setas (mover), Z abre e Esc fecha; botões − + Ajustar na tela
+   No simulado dá para responder (A–E) e trocar de questão sem fechar a lupa.
+   O zoom muda a largura da imagem (não usa transform), então o navegador redesenha a partir do arquivo
+   original em cada nível e o texto continua nítido.
+   Alta resolução: se a mesma imagem existir em PASTA_QUESTOES + "hd/" (mesmo nome de arquivo), a lupa a
+   carrega por cima; nas telas de alta densidade ela também substitui a imagem da própria questão.
+   A pasta hd é opcional: sem ela, tudo funciona com a imagem normal. */
+const PASTA_HD = "hd/";
+const anosSemHd = new Set(), hdCache = new Map();
+const urlHd = q => encodeURI(CONFIG.pastaQuestoes + PASTA_HD + nomeArq(q));
+const ICONE_LUPA = `<svg class="ico-lupa" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l6 6M10 7v6M7 10h6" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const ICONE_MENOS = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14" stroke="currentColor" stroke-width="2.2"/></svg>`;
+const ICONE_MAIS = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="2.2"/></svg>`;
+function buscaHd(q){
+  if(!q || anosSemHd.has(q.ano)) return Promise.resolve(null);
+  const u = urlHd(q);
+  if(!hdCache.has(u)) hdCache.set(u, new Promise(ok => { const i = new Image(); i.decoding = "async";
+    i.onload = () => ok(i); i.onerror = () => { anosSemHd.add(q.ano); ok(null); }; i.src = u; }));
+  return hdCache.get(u);
+}
+/* imagem da questão na página: tira o "carregando" e, se a tela tem mais pixels do que o arquivo, troca pela HD */
+function questaoCarregou(img){
+  const f = img.closest("figure"); if(f) f.classList.remove("carregando");
+  if(img.dataset.hd) return;
+  const q = QS.find(x => x.n === +img.dataset.n), larg = img.getBoundingClientRect().width;
+  if(!q || !larg || larg * (window.devicePixelRatio || 1) <= img.naturalWidth * 1.15) return;
+  buscaHd(q).then(hd => { if(hd && img.isConnected && hd.naturalWidth > img.naturalWidth){ img.dataset.hd = "1"; img.src = hd.src; } });
+}
+
+let lupa = null;
+function lupaSimulado(){
+  if(!sim) return;
+  const n = sim.ids.length, itens = sim.ids.map((id, k) => { const q = QS.find(x => x.n === id);
+    return { q, titulo:`Questão ${dois(k + 1)} de ${dois(n)}`, detalhe:`ENEM ${q.ano}${q.caderno ? " · " + q.caderno : ""} · nº ${q.num || q.n}`,
+      alt:`Enunciado e alternativas da questão ${k + 1} (ENEM ${q.ano}, número ${q.num || q.n})` }; });
+  abrirLupa({ itens, i:sim.idx, modo:"sim" });
+}
+function lupaRevisao(rid, k){
+  const r = resultados().find(x => x.id === rid); if(!r) return;
+  const n = r.itens.length, itens = r.itens.map((i, j) => { const q = QS.find(z => z.n === i.n) || { n:i.n, ano:i.ano };
+    return { q, titulo:`Questão ${dois(j + 1)} de ${dois(n)}`, detalhe:`Sua resposta: ${i.marcada || "–"} · Gabarito: ${i.gab} · ENEM ${i.ano}`,
+      alt:`Questão ${j + 1} (ENEM ${i.ano}, número ${q.num || i.n})` }; });
+  abrirLupa({ itens, i:k, modo:"rev" });
+}
+previewQ = function(n){
+  const q = QS.find(x => x.n === n); if(!q) return;
+  abrirLupa({ itens:[{ q, titulo:nomeArq(q), detalhe:`ENEM ${q.ano} · nº ${q.num || q.n} · gabarito ${q.gab || "–"}`, alt:`Questão ${q.num || q.n} de ${q.ano}` }], i:0, modo:"um" });
+};
+
+function abrirLupa({ itens, i = 0, modo = "um" }){
+  if(lupa) fecharLupa();
+  const toque = matchMedia("(pointer:coarse)").matches, el = document.createElement("div");
+  el.id = "lupa"; el.className = "lupa";
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-labelledby", "lupa-t"); el.setAttribute("aria-describedby", "lupa-dica");
+  el.innerHTML = `<div class="lupa-barra">
+      <div class="lupa-id"><p class="lupa-t" id="lupa-t"></p><p class="lupa-d"></p></div>
+      <div class="lupa-zoom" role="group" aria-label="Zoom da imagem">
+        <button type="button" class="lupa-b" data-acao="menos" aria-label="Diminuir o zoom" title="Diminuir (tecla −)">${ICONE_MENOS}</button>
+        <output class="lupa-nivel" aria-live="polite">100%</output>
+        <button type="button" class="lupa-b" data-acao="mais" aria-label="Aumentar o zoom" title="Aumentar (tecla +)">${ICONE_MAIS}</button>
+        <button type="button" class="lupa-b txt" data-acao="ajustar" title="Ajustar à largura (tecla 0)">Ajustar</button>
+      </div>
+      <button type="button" class="lupa-b txt lupa-fechar" data-acao="fechar" title="Fechar (Esc)">Fechar <span aria-hidden="true">✕</span></button>
+    </div>
+    <div class="lupa-area">
+      <div class="lupa-palco" tabindex="0" role="region" aria-label="Imagem ampliada da questão"><div class="lupa-folha"><img alt="" draggable="false"></div></div>
+      <div class="lupa-erro" role="alert" hidden><b>Não encontramos a imagem desta questão.</b><code></code></div>
+      <p class="lupa-dica" id="lupa-dica">${toque ? "Pinça ou toque duplo para aproximar · arraste para mover" : "Ctrl + roda do mouse, clique duplo ou as teclas + e − · arraste para mover"}</p>
+      <span class="lupa-hd" hidden>Alta resolução</span>
+    </div>
+    ${modo === "sim" || itens.length > 1 ? `<div class="lupa-base">
+      ${modo === "sim" ? `<fieldset class="lupa-resp"><legend>Sua resposta</legend><div class="lupa-alts">${LETRAS.map(L => `<label class="alt"><input type="radio" name="lupa-alt" value="${L}"><span aria-hidden="true">${L}</span><span class="sr-only">Alternativa ${L}</span></label>`).join("")}</div></fieldset>` : ""}
+      ${itens.length > 1 ? `<div class="lupa-nav"><button type="button" class="lupa-b txt" data-acao="ant"><span aria-hidden="true">←</span> Anterior</button>
+        <span class="lupa-pos" aria-hidden="true"></span>
+        <button type="button" class="lupa-b txt" data-acao="prox">Próxima <span aria-hidden="true">→</span></button></div>` : ""}
+    </div>` : ""}`;
+  document.body.appendChild(el);
+  const inertes = [...document.body.children].filter(x => x !== el && !x.inert);
+  inertes.forEach(x => { x.inert = true; });
+  document.documentElement.classList.add("com-lupa");
+  const c = window.CampoOrganico, campo = !!(c && c.estado && c.estado().rodando);
+  if(campo) c.pausar();                      /* o fundo animado fica escondido: não precisa gastar bateria */
+  lupa = { itens, i, modo, antes:document.activeElement, inertes, campo, escala:1, ajuste:1, min:1, max:1, natW:0, natH:0 };
+  el.addEventListener("click", e => { const b = e.target.closest("[data-acao]"); if(!b || b.disabled || !lupa) return;
+    const a = b.dataset.acao;
+    if(a === "fechar") fecharLupa();
+    else if(a === "mais") lupaZoom(lupa.escala * 1.25);
+    else if(a === "menos") lupaZoom(lupa.escala / 1.25);
+    else if(a === "ajustar") lupaZoom(lupa.ajuste);
+    else if(a === "ant") lupaIr(lupa.i - 1);
+    else if(a === "prox") lupaIr(lupa.i + 1); });
+  el.addEventListener("change", e => { if(e.target.name === "lupa-alt") lupaResponder(e.target.value); });
+  ligarGestos(el.querySelector(".lupa-palco"));
+  setTimeout(() => { const a = el.querySelector(".lupa-area"); if(a) a.classList.add("usou"); }, 7000);   /* a dica sai sozinha */
+  lupaCarrega();
+  el.querySelector(".lupa-palco").focus({ preventScroll:true });
+}
+function fecharLupa(){
+  const L = lupa; if(!L) return; lupa = null;
+  const el = $("#lupa"); if(el) el.remove();
+  L.inertes.forEach(x => { x.inert = false; });
+  document.documentElement.classList.remove("com-lupa");
+  const c = window.CampoOrganico; if(L.campo && c) c.retomar();
+  const alvo = L.antes && document.contains(L.antes) && L.antes !== document.body ? L.antes : L.modo === "sim" ? $(".q-ampliar") : null;
+  if(alvo) alvo.focus({ preventScroll:true });
+}
+function lupaCarrega(){
+  const L = lupa, el = $("#lupa"), it = L.itens[L.i], q = it.q, img = el.querySelector(".lupa-folha img"), palco = el.querySelector(".lupa-palco");
+  el.querySelector("#lupa-t").textContent = it.titulo;
+  el.querySelector(".lupa-d").textContent = it.detalhe || "";
+  el.querySelector(".lupa-hd").hidden = true;
+  el.querySelector(".lupa-erro").hidden = true;
+  const ant = el.querySelector('[data-acao="ant"]'), prox = el.querySelector('[data-acao="prox"]');
+  if(ant){ ant.disabled = L.i === 0; prox.disabled = L.i === L.itens.length - 1; el.querySelector(".lupa-pos").textContent = `${L.i + 1} de ${L.itens.length}`; }
+  if(L.modo === "sim") lupaMarcas();
+  if(!el.contains(document.activeElement)) palco.focus({ preventScroll:true });
+  img.alt = it.alt || ""; img.hidden = false; img.style.visibility = "hidden";
+  const fonte = urlImg(q);
+  const pronto = () => {
+    if(lupa !== L || L.itens[L.i] !== it) return;
+    L.natW = img.naturalWidth; L.natH = img.naturalHeight; L.mexeu = false; lupaLimites(); L.escala = L.ajuste;
+    img.style.width = L.natW * L.escala + "px"; img.style.visibility = ""; palco.scrollTo(0, 0); lupaNivel();
+    buscaHd(q).then(hd => {
+      if(!hd || lupa !== L || L.itens[L.i] !== it || hd.naturalWidth <= L.natW) return;
+      const larg = L.natW * L.escala;              /* mesma largura na tela: a troca não mexe na posição */
+      img.src = hd.src; L.natW = hd.naturalWidth; L.natH = hd.naturalHeight; L.escala = larg / L.natW; lupaLimites();
+      if(!L.mexeu) L.escala = L.ajuste;            /* ainda sem zoom do estudante: volta ao tamanho de 100% */
+      img.style.width = L.natW * L.escala + "px"; el.querySelector(".lupa-hd").hidden = false; lupaNivel();
+    });
+  };
+  img.onload = () => { img.onload = null; pronto(); };
+  img.onerror = () => { img.onerror = null; if(lupa !== L) return; img.hidden = true;
+    const e = el.querySelector(".lupa-erro"); e.hidden = false; e.querySelector("code").textContent = decodeURI(fonte); };
+  if(img.getAttribute("src") === fonte && img.complete && img.naturalWidth){ img.onload = null; pronto(); }
+  else img.src = fonte;
+}
+function lupaMarcas(){
+  const el = $("#lupa"), q = lupa.itens[lupa.i].q, m = sim && sim.resp[q.n];
+  el.querySelectorAll('input[name="lupa-alt"]').forEach(r => { r.checked = r.value === m; r.closest(".alt").classList.toggle("sel", r.checked); });
+  el.querySelector(".lupa-resp legend").textContent = m ? `Sua resposta: ${m}` : "Sua resposta";
+}
+function lupaResponder(L){
+  if(!lupa || lupa.modo !== "sim" || !sim) return;
+  const q = lupa.itens[lupa.i].q, k = sim.ids.indexOf(q.n); if(k < 0) return;
+  if(sim.idx !== k) navSim(k);
+  marcar(L); lupaMarcas();
+}
+function lupaIr(novo){
+  const L = lupa; if(!L || novo < 0 || novo >= L.itens.length) return;
+  if(L.modo === "sim"){ navSim(novo); L.i = sim.idx; } else L.i = novo;
+  lupaCarrega();
+  const el = $("#lupa"), b = document.activeElement;
+  if(b && b.disabled || !el.contains(document.activeElement)) (el.querySelector('.lupa-nav .lupa-b:not(:disabled)') || el.querySelector(".lupa-palco")).focus({ preventScroll:true });
+}
+function lupaLimites(){
+  const L = lupa, p = $("#lupa .lupa-palco"), cs = getComputedStyle(p);
+  const w = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const h = p.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const largura = Math.max(.01, w / L.natW), altura = Math.max(.01, h / L.natH);
+  L.ajuste = Math.min(largura, 1.25);                        /* 100% = largura da tela (sem esticar imagem pequena além de 1,25x) */
+  L.min = Math.min(L.ajuste, largura, altura);               /* menor zoom: a questão inteira à vista */
+  L.max = Math.max(L.ajuste * 2, Math.min(L.ajuste * 6, 2.5)); /* até 6x, sem passar de 2,5 px de tela por pixel do arquivo */
+}
+function lupaNivel(){ const o = $("#lupa .lupa-nivel"); if(o && lupa) o.textContent = Math.round(lupa.escala / lupa.ajuste * 100) + "%"; }
+function lupaZoom(nova, ax, ay, auto){
+  const L = lupa; if(!L || !L.natW) return;
+  if(!auto){ L.mexeu = true; const a = $("#lupa .lupa-area"); if(a) a.classList.add("usou"); }
+  const p = $("#lupa .lupa-palco"), img = $("#lupa .lupa-folha img");
+  nova = Math.min(L.max, Math.max(L.min, nova));
+  if(ax == null){ const pr = p.getBoundingClientRect(); ax = pr.left + pr.width / 2; ay = pr.top + pr.height / 2; }
+  const r = img.getBoundingClientRect(), ix = (ax - r.left) / L.escala, iy = (ay - r.top) / L.escala;   /* ponto da imagem sob o dedo */
+  L.escala = nova; img.style.width = L.natW * nova + "px";
+  const r2 = img.getBoundingClientRect();
+  p.scrollLeft += r2.left + ix * nova - ax; p.scrollTop += r2.top + iy * nova - ay;   /* o ponto continua sob o dedo */
+  lupaNivel();
+}
+function lupaAlterna(x, y){ if(!lupa) return; lupaZoom(lupa.escala > lupa.ajuste * 1.05 ? lupa.ajuste : lupa.ajuste * 2.5, x, y); }
+function ligarGestos(p){
+  const pts = new Map(); let g = null, toqueAnt = null, inercia = 0, quadro = 0, pendente = null, tipo = "mouse";
+  const para = () => { if(inercia) cancelAnimationFrame(inercia); inercia = 0; };
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const some = () => p.parentNode.classList.add("usou");   /* a dica some no primeiro gesto */
+  const zoomNoQuadro = (e, x, y) => { pendente = [e, x, y]; if(!quadro) quadro = requestAnimationFrame(() => { quadro = 0; lupaZoom(...pendente); }); };
+  p.addEventListener("pointerdown", e => {
+    if(!lupa || e.pointerType === "mouse" && e.button !== 0) return;
+    tipo = e.pointerType; para(); some();
+    try { p.setPointerCapture(e.pointerId); } catch(err){}
+    pts.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if(pts.size === 1) g = { tipo:"arrasto", x:e.clientX, y:e.clientY, sl:p.scrollLeft, st:p.scrollTop, moveu:false, hist:[[e.timeStamp, e.clientX, e.clientY]] };
+    else if(pts.size === 2){ const [a, b] = [...pts.values()]; g = { tipo:"pinca", d0:Math.max(dist(a, b), 1), e0:lupa.escala }; }
+    if(e.pointerType === "mouse") p.classList.add("arrastando");
+  });
+  p.addEventListener("pointermove", e => {
+    if(!g || !pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if(g.tipo === "pinca"){ if(pts.size < 2) return; const [a, b] = [...pts.values()]; zoomNoQuadro(g.e0 * dist(a, b) / g.d0, (a.x + b.x) / 2, (a.y + b.y) / 2); return; }
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if(!g.moveu && Math.hypot(dx, dy) < 6) return;
+    g.moveu = true; p.scrollLeft = g.sl - dx; p.scrollTop = g.st - dy; if(lupa) lupa.mexeu = true;
+    g.hist.push([e.timeStamp, e.clientX, e.clientY]); if(g.hist.length > 6) g.hist.shift();
+  });
+  const solta = e => {
+    if(!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId); p.classList.remove("arrastando");
+    if(!g) return;
+    if(g.tipo === "pinca"){   /* tirou um dedo: o outro continua arrastando */
+      if(pts.size === 1){ const [a] = [...pts.values()]; g = { tipo:"arrasto", x:a.x, y:a.y, sl:p.scrollLeft, st:p.scrollTop, moveu:true, hist:[] }; } else g = null;
+      return;
+    }
+    if(!g.moveu && e.type === "pointerup" && e.pointerType !== "mouse"){   /* toque duplo alterna o zoom */
+      if(toqueAnt && e.timeStamp - toqueAnt.t < 320 && Math.hypot(e.clientX - toqueAnt.x, e.clientY - toqueAnt.y) < 32){ toqueAnt = null; lupaAlterna(e.clientX, e.clientY); }
+      else toqueAnt = { t:e.timeStamp, x:e.clientX, y:e.clientY };
+    } else if(g.moveu && g.hist.length > 1 && !matchMedia("(prefers-reduced-motion:reduce)").matches){   /* um pouco de inércia ao soltar */
+      const [t0, x0, y0] = g.hist[0], [t1, x1, y1] = g.hist[g.hist.length - 1], dt = Math.max(t1 - t0, 1);
+      let vx = (x1 - x0) / dt, vy = (y1 - y0) / dt, ult = performance.now();
+      if(Math.hypot(vx, vy) > .3 && e.timeStamp - t1 < 90){
+        const passo = agora => { const d = Math.min(agora - ult, 40); ult = agora; p.scrollLeft -= vx * d; p.scrollTop -= vy * d;
+          const f = Math.pow(.93, d / 16); vx *= f; vy *= f; inercia = Math.hypot(vx, vy) > .03 ? requestAnimationFrame(passo) : 0; };
+        inercia = requestAnimationFrame(passo);
+      }
+    }
+    g = null;
+  };
+  p.addEventListener("pointerup", solta); p.addEventListener("pointercancel", solta);
+  p.addEventListener("dblclick", e => { if(lupa && tipo === "mouse"){ e.preventDefault(); lupaAlterna(e.clientX, e.clientY); } });
+  p.addEventListener("wheel", e => {
+    if(!lupa) return; para(); some();
+    if(!e.ctrlKey) return;                     /* roda sozinha rola; com Ctrl (ou pinça no touchpad) dá zoom */
+    e.preventDefault(); lupaZoom(lupa.escala * Math.exp(-e.deltaY * (e.deltaMode ? .06 : .0025)), e.clientX, e.clientY);
+  }, { passive:false });
+}
+window.addEventListener("resize", () => { if(!lupa || !lupa.natW) return; const rel = lupa.escala / lupa.ajuste; lupaLimites(); lupaZoom(rel * lupa.ajuste, null, null, true); });
+/* Teclado: com a lupa aberta, as teclas são dela (o simulado não muda de questão por baixo); Z abre no simulado */
+document.addEventListener("keydown", e => {
+  if(!lupa){
+    const t = e.target, digitando = /INPUT|TEXTAREA|SELECT/.test(t.tagName || "") && t.type !== "radio";
+    if((e.key === "z" || e.key === "Z") && !e.ctrlKey && !e.metaKey && !e.altKey && !digitando && sim && location.hash === "#/simulado" && !$("#modal")){
+      e.preventDefault(); e.stopPropagation(); lupaSimulado(); }
+    return;
+  }
+  e.stopPropagation();
+  const el = $("#lupa"), k = e.key;
+  if(k === "Escape"){ e.preventDefault(); fecharLupa(); return; }
+  if(k === "Tab"){
+    const f = [...el.querySelectorAll('button:not(:disabled),input:not(:disabled),[tabindex="0"]')].filter(x => x.offsetParent !== null && !(x.type === "radio" && !x.checked && el.querySelector('input[name="lupa-alt"]:checked')));
+    if(!f.length) return;
+    const a = f[0], z = f[f.length - 1];
+    if(e.shiftKey && document.activeElement === a){ e.preventDefault(); z.focus(); }
+    else if(!e.shiftKey && document.activeElement === z){ e.preventDefault(); a.focus(); }
+    return;
+  }
+  if(e.altKey || e.metaKey) return;
+  if(k === "+" || k === "="){ e.preventDefault(); lupaZoom(lupa.escala * 1.25); }
+  else if(k === "-" || k === "_"){ e.preventDefault(); lupaZoom(lupa.escala / 1.25); }
+  else if(k === "0"){ e.preventDefault(); lupaZoom(lupa.ajuste); }
+  else if(!e.ctrlKey && lupa.modo === "sim" && /^[a-e]$/i.test(k) && !e.repeat){ e.preventDefault(); lupaResponder(k.toUpperCase()); }
+}, true);
 
 /* ---------- 10. Resultado ---------- */
 vResultado = function(id){
@@ -382,7 +648,8 @@ vResultado = function(id){
     ${r.itens.map((i, k) => { const [c, t] = estado(i), qq = qd(i.n) || { n:i.n, ano:i.ano }; return `<details class="rv ${c}" id="rv-${k}"><summary>
       <span class="rv-n">${dois(k + 1)}</span><span class="pill ${c === "ok" ? "g" : c === "er" ? "r" : ""}">${t}</span>
       <span class="rv-resp">Sua resposta: <b>${i.marcada || "–"}</b> · Gabarito: <b>${i.gab}</b></span><span class="rv-meta">ENEM ${i.ano} · ${esc(nomeAssunto(i.assunto))}</span></summary>
-      <div class="in"><figure class="doc"><img loading="lazy" decoding="async" src="${urlImg(qq)}" alt="Questão ${k + 1} (ENEM ${i.ano}, número ${qq.num || i.n})" onerror="imgQuestaoFalhou(this)"></figure></div></details>`; }).join("")}
+      <div class="in"><div class="q-cab"><span></span><button class="btn sec pq q-ampliar" type="button" onclick="lupaRevisao('${r.id}',${k})">${ICONE_LUPA}Ampliar<span class="sr-only"> a questão ${k + 1} (zoom)</span></button></div>
+        <figure class="doc"><img loading="lazy" decoding="async" src="${urlImg(qq)}" data-n="${qq.n}" alt="Questão ${k + 1} (ENEM ${i.ano}, número ${qq.num || i.n})" onclick="lupaRevisao('${r.id}',${k})" onload="questaoCarregou(this)" onerror="imgQuestaoFalhou(this)"></figure></div></details>`; }).join("")}
   </section>`;
 };
 function abreQuestao(k){ const d = document.getElementById("rv-" + k); if(!d) return; d.open = true; d.scrollIntoView({ behavior:matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth", block:"start" }); d.querySelector("summary").focus({ preventScroll:true }); }
@@ -652,7 +919,7 @@ aEstudantes = function(_pagina, sel){
 aQuestoes = function(){
   if(!pode("questoes")) return negado();
   const DIF = { f:"Fácil", m:"Média", d:"Difícil" }, anos = [...new Set(QS.map(q => q.ano))].sort().reverse();
-  return `${cab("Questões", kAdmin(), `${QS.length} questões no banco. As imagens ficam em <code>${esc(PASTA_QUESTOES)}</code>, com o nome exato da coluna Arquivo: maiúsculas, minúsculas e acento fazem diferença no servidor.`)}
+  return `${cab("Questões", kAdmin(), `${QS.length} questões no banco. As imagens ficam em <code>${esc(PASTA_QUESTOES)}</code>, com o nome exato da coluna Arquivo: maiúsculas, minúsculas e acento fazem diferença no servidor. Versões em alta resolução (opcionais) ficam em <code>${esc(PASTA_QUESTOES + PASTA_HD)}</code>, com o mesmo nome: a lupa do estudante usa essas quando existem.`)}
   <div class="conv"><ul>${anos.map(a => `<li><b>ENEM ${a}</b> · caderno ${esc(CADERNO[a] || "")} · exemplo: <code>${esc(arquivoQuestao(a, a === 2024 ? 138 : 136))}</code></li>`).join("")}</ul>
     <a class="btn sec pq" href="diagnostico-imagens.html" target="_blank" rel="noopener">Conferir todas as imagens</a></div>
   <p class="muted small">Ajustes de gabarito, assunto e dificuldade valem para os próximos simulados (resultados já registrados não mudam).</p>
@@ -663,9 +930,15 @@ aQuestoes = function(){
     <td><select aria-label="Gabarito da ${nome}" onchange="editQ(${q.n},'gab',this.value)">${LETRAS.map(L => `<option${q.gab === L ? " selected" : ""}>${L}</option>`).join("")}</select></td>
     <td><select aria-label="Assunto da ${nome}" onchange="editQ(${q.n},'assunto',this.value)">${BL.map(b => `<option value="${b.id}"${q.assunto === b.id ? " selected" : ""}>${esc(b.nome)}</option>`).join("")}</select></td>
     <td><select aria-label="Dificuldade da ${nome}" onchange="editQ(${q.n},'dif',this.value)">${Object.entries(DIF).map(([k, v]) => `<option value="${k}"${(q.dif || "m") === k ? " selected" : ""}>${v}</option>`).join("")}</select></td>
-    <td><button type="button" class="miniatura" onclick="previewQ(${q.n})" aria-label="Ampliar a ${nome}"><img src="${urlImg(q)}" alt="" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pill r',textContent:'não encontrada'}))"></button></td>
+    <td><button type="button" class="miniatura" onclick="previewQ(${q.n})" aria-label="Ampliar a ${nome}"><img src="${urlImg(q)}" alt="" loading="lazy" decoding="async" onload="resolucaoQ(this)" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pill r',textContent:'não encontrada'}))"></button><span class="res-q"></span></td>
   </tr>`; }).join("")}</tbody></table></div>`;
 };
+/* tamanho real de cada imagem: abaixo de 900 px de largura, o zoom fica pobre e vale refazer a captura */
+function resolucaoQ(img){
+  const s = img.closest("td") && img.closest("td").querySelector(".res-q"); if(!s || s.textContent) return;
+  s.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+  if(img.naturalWidth < 900) s.insertAdjacentHTML("beforeend", ' <span class="pill r">baixa resolução</span>');
+}
 function formNovoUsuario(){ return `<section class="card forte" aria-labelledby="h-novo"><h2 id="h-novo">Cadastrar usuário</h2>
   <form onsubmit="return novoUsuario(event)"><div class="form-grid">
   <div><label class="f" for="nu-t">Tipo</label><select id="nu-t"><option value="aluno">Estudante</option>${tipoAdmin() === "geral" ? Object.entries(TIPOS_ADMIN).map(([k, v]) => `<option value="${k}">${v}</option>`).join("") : ""}</select></div>
