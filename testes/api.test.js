@@ -222,3 +222,10 @@ test("sem chave de e-mail, a recuperação avisa que está desligada", async () 
   const r = await fetch(`http://127.0.0.1:${s2.address().port}/api/senha/esqueci`, { method:"POST", headers:{ "Content-Type":"application/json" }, body:'{"email":"a@exemplo.test"}' });
   s2.closeAllConnections(); s2.close(); assert.equal(r.status, 503);
 });
+
+test("visitante recebe a lista de vídeo-aulas, mas não os ajustes das questões", async () => {
+  const d = (await navegador().pede("GET", "/api/eu")).j, c = (await professor.pede("GET", "/api/eu")).j.conteudo;
+  assert.ok(c.dados.questoes.length && c.dados.blocos.length);   // gravados no teste de conteúdo
+  assert.deepEqual(Object.keys(d).sort(), ["conteudo", "sessao"]); assert.equal(d.sessao, null);
+  assert.deepEqual(d.conteudo, { versao:c.versao, dados:{ blocos:c.dados.blocos, removidos:c.dados.removidos } });
+});

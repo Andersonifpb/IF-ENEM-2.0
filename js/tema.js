@@ -210,7 +210,7 @@ vLogin = function(){
       </form>
       <p class="auth-rodape"><button type="button" class="link-btn" onclick="esqueciSenha()">Esqueci minha senha</button></p>
       ${adm ? `<p class="auth-rodape">O acesso de administrador é criado pela equipe do IF-ENEM.</p>`
-            : `<p class="auth-troca">Ainda não tem conta? <a href="#/cadastro">Criar conta</a></p>`}
+            : `<p class="auth-troca">Ainda não tem conta? <a href="#/cadastro">Criar conta</a></p>${linkVideos}`}
     </section></div>`;
 };
 
@@ -230,6 +230,7 @@ vCadastro = function(){
         <button class="btn grande largo" type="submit">Criar conta <span class="seta" aria-hidden="true">→</span></button>
       </form>
       <p class="auth-troca">Já tem conta? <a href="#/login">Entrar</a></p>
+      ${linkVideos}
     </section></div>`;
 };
 
@@ -843,6 +844,7 @@ sugestoes = function(topicos, max = 6){
 /* Modal da aula: mostra a posição no assunto e leva à aula anterior ou à próxima sem fechar */
 function abrirAula(id, foco){
   const b = BL.find(x => x.videos.some(v => ytId(v.url) === id));
+  if(!sessao) return convidaConta(id, b);
   const vs = b ? visiveis(b) : [], i = vs.findIndex(v => ytId(v.url) === id);
   const v = i >= 0 ? vs[i] : (b && b.videos.find(x => ytId(x.url) === id)) || { titulo:"Vídeo-aula" };
   const ant = i > 0 ? vs[i - 1] : null, prox = i >= 0 && i < vs.length - 1 ? vs[i + 1] : null;
@@ -859,6 +861,18 @@ function abrirAula(id, foco){
     const f = $(`#modal .btn.${foco}`) || $("#modal .aula-nav .btn"); if(f) f.focus({ preventScroll:true }); }
 }
 abrirVideo = id => abrirAula(id);
+/* Visitante vê a lista toda. Para assistir, basta a conta gratuita. */
+function convidaConta(id, b){
+  const v = b && b.videos.find(x => ytId(x.url) === id); if(!v) return;
+  modal(`<h3>Crie sua conta para assistir</h3>
+    <p><b>${esc(v.titulo)}</b></p>
+    <p>O cadastro é gratuito e as vídeo-aulas não têm custo. Depois de entrar, a aula abre em seguida.</p>
+    <div class="row"><button class="btn" type="button" onclick="irParaConta('cadastro','${id}','${b.id}')">Criar conta grátis</button><button class="btn sec" type="button" onclick="irParaConta('login','${id}','${b.id}')">Já tenho conta</button><button class="btn sec" type="button" onclick="fechaModal()">Voltar</button></div>`, "sm");
+}
+function irParaConta(tela, id, bloco){ aulaPedida = { id, bloco }; vLogin.modo = "aluno"; fechaModal(); location.hash = "#/" + tela; }
+const conviteVideos = () => sessao ? "" : `<div class="retomar bloco-lima"><p><b>Dê uma olhada à vontade.</b> Para assistir, crie uma conta grátis.</p>
+    <div class="row"><a class="btn" href="#/cadastro">Criar conta grátis</a><a class="btn sec" href="#/login">Entrar</a></div></div>`;
+const linkVideos = `<p class="auth-rodape"><a href="#/videos">Ver a lista de vídeo-aulas sem entrar</a></p>`;
 const termoBusca = b => b.nome.split("·").pop().split("(")[0].trim();
 const buscaObmep = b => "https://www.youtube.com/@portalmatematicaobmep/search?query=" + encodeURIComponent(termoBusca(b));
 const FORMULARIO = n => `<section class="secao" aria-labelledby="h-form">${secaoT(n, "Formulário de Matemática", "PDF · 3 páginas", "h-form")}
@@ -890,6 +904,7 @@ vVideos = function(sel){
           : `<a class="link-fonte" href="${buscaObmep(b)}" target="_blank" rel="noopener">Buscar "${esc(termoBusca(b))}" no Portal da Matemática OBMEP <span aria-hidden="true">→</span></a>`}
       </div></section>`; };
   return `${cab("Vídeo-aulas", `Biblioteca · ${total} vídeo-aulas · ${BL.length} assuntos`, "Os conteúdos mais cobrados no ENEM, por assunto e na ordem de estudo. As aulas são do Portal da Matemática OBMEP (IMPA), gratuitas, e abrem aqui mesmo.")}
+  ${conviteVideos()}
   <nav class="chips" aria-label="Assuntos">${BL.map(b => `<a class="chip${sel === b.id ? " on" : ""}" href="#/videos/${b.id}"${sel === b.id ? ' aria-current="page"' : ""}>${esc(b.nome)} <span class="mono">${visiveis(b).length}</span></a>`).join("")}${sel ? `<a class="chip" href="#/videos">Ver todos</a>` : ""}</nav>
   ${!sel && sg.lista.length ? `<section class="secao" aria-labelledby="h-sg">${secaoT(sec(), sg.geral ? "Para começar" : "Sugeridas para você", sg.geral ? "Uma aula por assunto" : "Pelos seus erros", "h-sg")}<div class="vgrid">${sg.lista.map(cardVideo).join("")}</div></section>` : ""}
   ${!sel ? FORMULARIO(sec()) : ""}
@@ -1074,8 +1089,8 @@ function aposRender(){
   b.classList.toggle("modo-foco", r1 === "simulado" && !!sim);
   b.classList.toggle("sem-entrada", h === ultimoHash);
   b.className = b.className.replace(/\brota-\S+/g, "").trim();
-  b.classList.add("rota-" + (r1 === "nova-senha" ? "login" : !sessao ? (r1 === "cadastro" ? "cadastro" : "login") : ehAdmin() ? "admin" : (ROTULOS[r1] ? r1 : "home")));
-  document.title = `${r1 === "nova-senha" ? "Senha nova" : !sessao ? (r1 === "cadastro" ? "Criar conta" : "Entrar") : ehAdmin() ? "Administração" : (ROTULOS[r1] || "Início")} · IF-ENEM`;
+  b.classList.add("rota-" + (r1 === "nova-senha" ? "login" : !sessao ? (r1 === "cadastro" || r1 === "videos" ? r1 : "login") : ehAdmin() ? "admin" : (ROTULOS[r1] ? r1 : "home")));
+  document.title = `${r1 === "nova-senha" ? "Senha nova" : !sessao ? ({ cadastro:"Criar conta", videos:ROTULOS.videos }[r1] || "Entrar") : ehAdmin() ? "Administração" : (ROTULOS[r1] || "Início")} · IF-ENEM`;
   if(ultimoHash !== null && h !== ultimoHash){ const t = $("#app h1"); if(t){ t.setAttribute("tabindex", "-1"); t.focus({ preventScroll:true }); } }
   ultimoHash = h;
   tick();

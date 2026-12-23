@@ -146,6 +146,7 @@ setInterval(() => {
   }
 }, 5000);
 /* soAqui: a sessão já não vale no servidor, então não há o que encerrar lá */
+let aulaPedida = null;   // vídeo-aula que o visitante quis abrir: aparece logo depois do cadastro ou do login
 function sair(aviso, inativo, soAqui){
   const id = sessao && sessao.id, ate = inativo ? ultimaAtividade + CONFIG.sessaoMinutos * 60000 : Date.now(); // computador suspenso não conta como tempo de prova
   salvaSim(ate);
@@ -154,7 +155,7 @@ function sair(aviso, inativo, soAqui){
     saindo = Promise.resolve(envio).then(() => encerra(id)).catch(() => {}).finally(() => { saindo = null; });
   }
   if(typeof fecharLupa === "function") fecharLupa();
-  sessao = null; sim = null; D = semDados();
+  sessao = null; sim = null; aulaPedida = null; D = { ...semDados(), conteudo:D.conteudo };   // a lista de vídeo-aulas continua visível
   fechaModal(); sessionStorage.setItem("aviso", aviso || "");
   if(location.hash === "#/login") render(); else location.hash = "#/login"; // desenha uma vez só: o aviso é apagado ao ser mostrado
 }
@@ -274,11 +275,11 @@ function render(){
   let h = location.hash.replace(/^#/, "") || "/";
   const [, r1, r2, r3] = h.split("/");
   const app = $("#app");
-  if(!sessao || r1 === "nova-senha"){ if(r1 !== "cadastro") h = "/login"; }
+  if(!sessao || r1 === "nova-senha"){ if(r1 !== "cadastro" && r1 !== "videos") h = "/login"; }
   else if(ehAdmin() && r1 !== "admin") { location.hash = "#/admin/visao"; return; }
   else if(!ehAdmin() && (r1 === "login" || r1 === "cadastro" || r1 === "" || r1 === "admin")) { location.hash = "#/home"; return; }
   montaMenu();
-  const R = r1 === "nova-senha" ? vNovaSenha : !sessao ? (r1 === "cadastro" ? vCadastro : vLogin)
+  const R = r1 === "nova-senha" ? vNovaSenha : !sessao ? ({ cadastro:vCadastro, videos:vVideos }[r1] || vLogin)
     : ehAdmin() ? ({visao:aVisao, estudantes:aEstudantes, questoes:aQuestoes, videos:aVideos, config:aConfig}[r2] || aVisao)
     : ({home:vHome, simulados:vSimulados, simulado:vSimulado, resultado:vResultado, videos:vVideos, desempenho:vDesempenho, notificacoes:vNotificacoes}[r1] || vHome);
   app.innerHTML = R(r2, r3);
@@ -319,7 +320,10 @@ async function acesso(rota, corpo, erro, botao){
   try {
     if(saindo) await saindo;   // a saída anterior precisa terminar antes, para não derrubar a sessão nova
     recebe(await api("POST", rota, corpo, "")); ultimaAtividade = Date.now(); Store.set("sair", null);
-    location.hash = ehAdmin() ? "#/admin/visao" : "#/home"; render(); return true;
+    const aula = ehAdmin() ? null : aulaPedida; aulaPedida = null;
+    location.hash = ehAdmin() ? "#/admin/visao" : aula ? "#/videos/" + aula.bloco : "#/home"; render();
+    if(aula) abrirVideo(aula.id);
+    return true;
   } catch(e){ erro(esc(e.message)); botao.disabled = false; return false; }
 }
 function fazLogin(e){

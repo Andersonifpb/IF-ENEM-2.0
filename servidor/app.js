@@ -129,8 +129,11 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
 
   /* ---------- Dados da tela ---------- */
   async function dados(u){
-    if(!u) return { sessao:null };
     const [cont] = await consulta("SELECT versao, dados FROM conteudo"), conteudo = { versao:cont.versao, dados:cont.dados };
+    if(!u){   // visitante: só a lista de vídeo-aulas, sem os ajustes das questões
+      const { blocos, removidos } = cont.dados || {};
+      return { sessao:null, conteudo:{ versao:cont.versao, dados:{ ...(blocos && { blocos }), ...(removidos && { removidos }) } } };
+    }
     if(u.papel === "aluno"){
       const [rs, avisos, [and], [foto]] = await Promise.all([
         consulta("SELECT * FROM resultados WHERE usuario_id = $1 ORDER BY data", [u.id]),
