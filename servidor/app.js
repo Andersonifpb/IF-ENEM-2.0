@@ -1,6 +1,6 @@
 /* Site e API do IF-ENEM. Toda permissão é conferida aqui: o que o navegador esconde ou mostra é só conforto. */
 const path = require("node:path"), crypto = require("node:crypto"), express = require("express");
-const { gerarHash, conferir } = require("./senha"), { POR_ID, BANCO_VERSAO, questao } = require("./questoes");
+const { gerarHash, conferir } = require("./senha"), { POR_ID, BANCO_VERSAO, questao } = require("./questoes"), { mensagemRecuperar } = require("./email");
 
 const RAIZ = path.join(__dirname, "..");
 const PARADA_MAX = "2 hours", VIDA_MAX = "7 days";       // sessão sem uso / idade máxima da sessão
@@ -16,7 +16,8 @@ const senhaValida = s => { exigir(typeof s === "string" && s.length >= 8 && s.le
 const inteiro = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 const emailValido = v => { const e = texto(v, 200, "E-mail").toLowerCase(); exigir(RE_EMAIL.test(e), "E-mail inválido."); return e; };
-const usuarioValido = v => { const u = texto(v, 40, "Usuário").toLowerCase(); exigir(/^[\p{L}\p{N}._-]+$/u.test(u), "Usuário: use letras, números, ponto, hífen ou sublinhado, sem espaços."); return u; };
+/* A equipe entra com e-mail ou com um nome curto. Só quem usa e-mail recupera a senha sozinho. */
+const usuarioValido = v => { if(typeof v === "string" && v.includes("@")) return emailValido(v); const u = texto(v, 40, "Usuário").toLowerCase(); exigir(/^[\p{L}\p{N}._-]+$/u.test(u), "Usuário: use letras, números, ponto, hífen ou sublinhado, sem espaços."); return u; };
 
 /* Limite de tentativas, na memória: suficiente enquanto houver uma cópia só do servidor. */
 function limitador(minutos){
@@ -72,10 +73,10 @@ async function criarPrimeiroAdmin({ consulta }, usuario, senha){
 
 const paraResultado = r => ({ id:r.id, userId:r.usuario_id, data:r.data, total:r.total, ac:r.ac, er:r.total - r.ac, branco:r.branco, seg:r.seg, itens:r.itens });
 
-function criarApp(banco, { producao = false } = {}){
+function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {}){
   const { consulta, transacao } = banco, app = express(), api = express.Router();
   const COOKIE = producao ? "__Host-ifenem" : "ifenem", OPC_COOKIE = { httpOnly:true, sameSite:"lax", secure:producao, path:"/" };
-  const falhas = limitador(15), cadastros = limitador(60), envios = limitador(60);
+  const falhas = limitador(15), cadastros = limitador(60), envios = limitador(60), pedidos = limitador(60);
   app.disable("x-powered-by");
   if(producao) app.set("trust proxy", 1);
 
@@ -95,7 +96,8 @@ function criarApp(banco, { producao = false } = {}){
     res.cookie(COOKIE, token, OPC_COOKIE);   // sem prazo: some ao fechar o navegador
   }
   const VALIDA = `s.vista > now() - interval '${PARADA_MAX}' AND s.criada > now() - interval '${VIDA_MAX}'`;
-  setInterval(() => consulta(`DELETE FROM sessoes s WHERE NOT (${VALIDA})`).catch(e => console.error("Limpeza de sessões:", e.message)), 3600000).unref();
+  setInterval(() => consulta(`DELETE FROM sessoes s WHERE NOT (${VALIDA})`).then(() => consulta("DELETE FROM recuperacoes WHERE criada < now() - interval '1 hour'"))
+    .catch(e => console.error("Limpeza de sessões:", e.message)), 3600000).unref();
 
   api.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -188,6 +190,55 @@ function criarApp(banco, { producao = false } = {}){
     const t = lerCookie(req); if(t) await consulta("DELETE FROM sessoes WHERE token_hash = $1", [sha(t)]);
     res.clearCookie(COOKIE, OPC_COOKIE); res.json({});
   });
+  /* ---------- Senha ---------- */
+  /* Toda troca derruba as sessões abertas (menos a de quem está trocando) e anula os links de recuperação. */
+  async function gravarSenha(q, id, hash, manter = ""){
+    await q("UPDATE usuarios SET senha_hash = $1 WHERE id = $2", [hash, id]);
+    await q("DELETE FROM sessoes WHERE usuario_id = $1 AND token_hash <> $2", [id, manter]);
+    await q("DELETE FROM recuperacoes WHERE usuario_id = $1", [id]);
+  }
+  /* A resposta é a mesma com ou sem conta, e não espera o envio: ninguém descobre por aqui quem tem cadastro. */
+  api.post("/senha/esqueci", async (req, res) => {
+    exigir(enviarEmail && site, "A recuperação por e-mail ainda não está ligada. Fale com a equipe.", 503);
+    const login = emailValido((req.body || {}).email), chaves = [[`e|${login}`, 3], [`ip|${req.ip}`, 100]];
+    exigir(!chaves.some(([k, max]) => pedidos.cheio(k, max)), "Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
+    chaves.forEach(([k]) => pedidos.soma(k));
+    res.json({});
+    try {
+      const [u] = await consulta("SELECT id, nome FROM usuarios WHERE login = $1", [login]); if(!u) return;
+      const token = crypto.randomBytes(32).toString("base64url");
+      await consulta("INSERT INTO recuperacoes (token_hash, usuario_id) VALUES ($1, $2)", [sha(token), u.id]);
+      await enviarEmail({ para:login, ...mensagemRecuperar(u.nome, `${site}/#/nova-senha/${token}`) });
+    } catch(e){ console.error("Recuperação de senha:", e.message); }
+  });
+  api.post("/senha/nova", async (req, res) => {
+    const { token, senha } = req.body || {}, chave = `ip|${req.ip}`;
+    exigir(!falhas.cheio(chave, 300), "Muitas tentativas. Aguarde 15 minutos e tente de novo.", 429);
+    senhaValida(senha);
+    const VALE = "token_hash = $1 AND criada > now() - interval '1 hour'", t = typeof token === "string" ? sha(token) : "";
+    const invalido = () => { falhas.soma(chave); throw new Erro(400, "Este link venceu ou já foi usado. Peça outro."); };
+    if(!(await consulta(`SELECT 1 FROM recuperacoes WHERE ${VALE}`, [t])).length) invalido();   // antes do hash, que é caro
+    const hash = await gerarHash(senha);
+    const login = await transacao(async q => {
+      const [r] = await q(`DELETE FROM recuperacoes WHERE ${VALE} RETURNING usuario_id`, [t]); if(!r) return null;
+      await gravarSenha(q, r.usuario_id, hash);
+      return (await q("SELECT login FROM usuarios WHERE id = $1", [r.usuario_id]))[0].login;
+    });
+    if(!login) invalido();
+    falhas.zera(`${login}|${req.ip}`); falhas.zera(`l|${login}`);
+    res.json({});
+  });
+  api.put("/minha-senha", so("aluno", ...EQUIPE), async (req, res) => {
+    const { atual, senha } = req.body || {}, chave = `troca|${req.eu.id}`;
+    exigir(!falhas.cheio(chave, 10), "Muitas tentativas. Aguarde 15 minutos e tente de novo.", 429);
+    exigir(typeof atual === "string" && atual.length <= 200, "Informe a senha atual."); senhaValida(senha);
+    const [u] = await consulta("SELECT senha_hash FROM usuarios WHERE id = $1", [req.eu.id]);
+    if(!await conferir(atual, u && u.senha_hash)){ falhas.soma(chave); throw new Erro(400, "A senha atual está errada."); }
+    const hash = await gerarHash(senha);
+    await transacao(q => gravarSenha(q, req.eu.id, hash, sha(lerCookie(req))));
+    falhas.zera(chave); res.json({});
+  });
+
   api.post("/usuarios", so(...EDITORES), async (req, res) => {
     const { tipo, nome, login, senha } = req.body || {};
     exigir(tipo === "aluno" || EQUIPE.includes(tipo), "Tipo de usuário inválido.");
@@ -197,9 +248,11 @@ function criarApp(banco, { producao = false } = {}){
   });
   const alvo = async (req, q = consulta) => { exigir(RE_UUID.test(req.params.id), "Usuário inválido."); const [u] = await q("SELECT id, papel FROM usuarios WHERE id = $1", [req.params.id]); exigir(u, "Usuário não encontrado.", 404); return u; };
   api.put("/usuarios/:id/senha", so(...EDITORES), async (req, res) => {
-    const u = await alvo(req); exigir(u.papel === "aluno", "Aqui só se troca a senha de estudantes.", 403);
+    const u = await alvo(req);
+    exigir(u.papel === "aluno" || req.eu.papel === "geral", "Só o administrador geral troca a senha da equipe.", 403);
+    exigir(u.id !== req.eu.id, "Para a sua própria conta, use Trocar senha.", 403);   // que pede a senha atual
     const h = await gerarHash(senhaValida((req.body || {}).senha));
-    await transacao(async q => { await q("UPDATE usuarios SET senha_hash = $1 WHERE id = $2", [h, u.id]); await q("DELETE FROM sessoes WHERE usuario_id = $1", [u.id]); });
+    await transacao(q => gravarSenha(q, u.id, h));
     res.json({});
   });
   api.delete("/usuarios/:id", so(...EDITORES), async (req, res) => {
@@ -281,7 +334,7 @@ function criarApp(banco, { producao = false } = {}){
   api.use((req, res) => res.status(404).json({ erro:"Endereço não encontrado." }));
   api.use((e, req, res, next) => {
     if(res.headersSent) return next(e);
-    const status = e.status >= 400 && e.status < 500 ? e.status : 500;
+    const status = e instanceof Erro || e.status >= 400 && e.status < 500 ? e.status : 500;
     if(status === 500) console.error(req.method, req.path, e);
     res.status(status).json({ erro:e instanceof Erro ? e.message : status === 500 ? "Erro no servidor. Tente de novo em instantes." : "Pedido inválido.", ...e.extra });
   });

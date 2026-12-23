@@ -18,6 +18,13 @@ services:
         fromDatabase:
           name: if-enem-banco
           property: connectionString
+      # Recuperação de senha por e-mail (Resend). Sem estes valores, ela fica desligada e o resto funciona.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_REMETENTE   # ex.: IF-ENEM <nao-responda@seu-dominio>, com o domínio verificado no Resend
+        sync: false
+      - key: SITE_URL          # endereço do site, com https://
+        sync: false
       # Pedidos no painel ao criar. Servem só para o primeiro administrador: depois, apague ADMIN_SENHA.
       - key: ADMIN_USUARIO
         sync: false

@@ -121,9 +121,65 @@ function verSenha(id, b){
 }
 function esqueciSenha(){
   modal(`<h3>Recuperar acesso</h3>
-    <p>O IF-ENEM ainda não envia e-mails, então a senha é redefinida pela equipe.</p>
-    <ol class="passos-curto"><li>Fale com um administrador da plataforma.</li><li>Ele abre <b>Usuários</b> e usa <b>Nova senha</b> na sua conta.</li><li>Entre com o seu e-mail e a senha nova.</li></ol>
-    <div class="row"><button class="btn" type="button" onclick="fechaModal()">Entendi</button></div>`, "sm");
+    <p>Informe o e-mail da sua conta. Você receberá um link para criar uma senha nova.</p>
+    <form onsubmit="return pedeLink(event)"><label class="f" for="re">E-mail</label><input id="re" type="email" required autocomplete="email" inputmode="email">
+    <div id="rerr" class="form-erro" aria-live="assertive"></div>
+    <div class="row" style="margin-top:16px"><button class="btn" type="submit">Enviar link</button><button class="btn sec" type="button" onclick="fechaModal()">Voltar</button></div></form>`, "sm");
+  const l = $("#lg"); if(l && l.value.includes("@")) $("#re").value = l.value.trim();
+}
+/* Envia um formulário de senha: trava o botão enquanto espera e mostra o erro no próprio formulário. */
+async function enviaForm(e, erro, metodo, rota, corpo){
+  const b = e.target.querySelector("[type=submit]"); b.disabled = true; $(erro).innerHTML = "";
+  try { await api(metodo, rota, corpo); return true; }
+  catch(x){ const c = $(erro); if(c) c.innerHTML = `<div class="msg err" role="alert">${esc(x.message)}</div>`; b.disabled = false; return false; }
+}
+function pedeLink(e){
+  e.preventDefault(); const email = $("#re").value.trim();
+  enviaForm(e, "#rerr", "POST", "/senha/esqueci", { email }).then(ok => { if(ok) modal(`<h3>Confira seu e-mail</h3>
+    <p>Se houver uma conta com <b>${esc(email)}</b>, o link chega em alguns minutos e vale por 1 hora. Veja também a caixa de spam.</p>
+    <p class="small muted">Não chegou? Fale com um administrador da plataforma: ele pode definir uma senha nova.</p>
+    <div class="row"><button class="btn" type="button" onclick="fechaModal()">Entendi</button></div>`, "sm"); });
+  return false;
+}
+/* Trocar a senha estando dentro da conta (estudante e equipe) */
+function trocarSenha(){
+  modal(`<h3>Trocar senha</h3><form onsubmit="return salvaSenha(event)">
+    <label class="f" for="sa">Senha atual</label>${campoSenha("sa", "current-password")}
+    <label class="f" for="sn">Senha nova</label>${campoSenha("sn", "new-password", 'minlength="8" aria-describedby="sn-a"')}
+    <p class="ajuda" id="sn-a">Mínimo de 8 caracteres. Os outros aparelhos conectados terão de entrar de novo.</p>
+    <label class="f" for="sn2">Confirmar senha nova</label>${campoSenha("sn2", "new-password")}
+    <div id="serr" class="form-erro" aria-live="assertive"></div>
+    <div class="row" style="margin-top:16px"><button class="btn" type="submit">Salvar</button><button class="btn sec" type="button" onclick="fechaModal()">Cancelar</button></div></form>`, "sm");
+}
+const naoConfere = (a, b, erro) => { if($(a).value === $(b).value) return false; $(erro).innerHTML = `<div class="msg err" role="alert">As senhas não conferem.</div>`; return true; };
+function salvaSenha(e){
+  e.preventDefault(); if(naoConfere("#sn", "#sn2", "#serr")) return false;
+  enviaForm(e, "#serr", "PUT", "/minha-senha", { atual:$("#sa").value, senha:$("#sn").value }).then(ok => { if(ok){ fechaModal(); toast("Senha trocada."); } });
+  return false;
+}
+/* Tela aberta pelo link do e-mail. O código sai do endereço, para não ficar no histórico do navegador. */
+let codigoSenha = "";
+function vNovaSenha(codigo){
+  if(codigo){ codigoSenha = codigo; history.replaceState(null, "", "#/nova-senha"); }
+  return `<div class="auth-pg">
+    ${authArte("Aprender.<br>Praticar.<br><span>Evoluir.</span>", "Crie uma senha nova para voltar aos seus simulados.")}
+    <section class="auth-form" aria-labelledby="auth-t">
+      <p class="kicker">Recuperar acesso</p>
+      <h1 id="auth-t" class="auth-titulo">Senha nova</h1>
+      <form onsubmit="return gravaNovaSenha(event)">
+        <label class="f" for="cs">Senha nova</label>${campoSenha("cs", "new-password", 'minlength="8" aria-describedby="cs-a"')}
+        <p class="ajuda" id="cs-a">Mínimo de 8 caracteres.</p>
+        <label class="f" for="cs2">Confirmar senha nova</label>${campoSenha("cs2", "new-password")}
+        <div id="cerr" class="form-erro" aria-live="assertive"></div>
+        <button class="btn grande largo" type="submit">Salvar senha <span class="seta" aria-hidden="true">→</span></button>
+      </form>
+      <p class="auth-troca"><a href="#/login">Voltar</a></p>
+    </section></div>`;
+}
+function gravaNovaSenha(e){
+  e.preventDefault(); if(naoConfere("#cs", "#cs2", "#cerr")) return false;
+  enviaForm(e, "#cerr", "POST", "/senha/nova", { token:codigoSenha, senha:$("#cs").value }).then(ok => { if(ok){ codigoSenha = ""; sair("Senha nova salva. Entre com ela."); } });
+  return false;
 }
 const campoSenha = (id, auto, extra = "") => `<div class="senha-campo"><input id="${id}" type="password" required autocomplete="${auto}" ${extra}><button type="button" class="ver-senha" onclick="verSenha('${id}',this)" aria-pressed="false" aria-label="Mostrar ou ocultar a senha">Mostrar</button></div>`;
 const authArte = (frase, nota) => `<section class="auth-arte" aria-hidden="true">
@@ -145,16 +201,16 @@ vLogin = function(){
         <button type="button" class="${adm ? "on" : ""}" aria-pressed="${adm}" onclick="vLogin.modo='admin';render()">Administrador</button>
       </div>
       <form onsubmit="return fazLogin(event)">
-        <label class="f" for="lg">${adm ? "Usuário" : "E-mail"}</label>
+        <label class="f" for="lg">${adm ? "E-mail ou usuário" : "E-mail"}</label>
         <input id="lg" type="${adm ? "text" : "email"}" required autocomplete="username" ${adm ? 'autocapitalize="off" spellcheck="false"' : 'inputmode="email"'}>
         <label class="f" for="ls">Senha</label>
         ${campoSenha("ls", "current-password")}
         <div id="lerr" class="form-erro" aria-live="assertive"></div>
         <button class="btn grande largo" type="submit">Entrar <span class="seta" aria-hidden="true">→</span></button>
       </form>
+      <p class="auth-rodape"><button type="button" class="link-btn" onclick="esqueciSenha()">Esqueci minha senha</button></p>
       ${adm ? `<p class="auth-rodape">O acesso de administrador é criado pela equipe do IF-ENEM.</p>`
-            : `<p class="auth-rodape"><button type="button" class="link-btn" onclick="esqueciSenha()">Esqueci minha senha</button></p>
-               <p class="auth-troca">Ainda não tem conta? <a href="#/cadastro">Criar conta</a></p>`}
+            : `<p class="auth-troca">Ainda não tem conta? <a href="#/cadastro">Criar conta</a></p>`}
     </section></div>`;
 };
 
@@ -707,7 +763,7 @@ vDesempenho = function(){
       <p class="kicker">Perfil${desde ? " · desde " + desde : ""}</p>
       <h1 class="titulo-pg perfil-nome">${esc(u.nome)}</h1>
       <p class="perfil-email">${esc(u.email)}</p>
-      <div class="row noprint"><button class="btn sec pq" type="button" onclick="window.print()">Imprimir relatório</button><button class="btn sec pq" type="button" onclick="sair()">Sair da conta</button></div>
+      <div class="row noprint"><button class="btn sec pq" type="button" onclick="window.print()">Imprimir relatório</button><button class="btn sec pq" type="button" onclick="trocarSenha()">Trocar senha</button><button class="btn sec pq" type="button" onclick="sair()">Sair da conta</button></div>
     </div>
   </header>
   <p class="so-impressao">Relatório de ${esc(u.nome)} · gerado em ${fmtData(new Date().toISOString())}</p>
@@ -871,7 +927,8 @@ function menuAdmin(){
 const comCab = (html, kicker, titulo) => html.replace(/<h1>(.*?)<\/h1>/, (m, t) => cab(titulo || t, kicker));
 const kAdmin = () => `Administração · ${TIPOS_ADMIN_CURTO[tipoAdmin()] || ""}`;
 const _aQuestoes = aQuestoes, _aVideos = aVideos, _aConfig = aConfig, _aVisao = aVisao, _aEstudantes = aEstudantes;
-aVisao = (...a) => comCab(_aVisao(...a), kAdmin(), "Painel") + sugestoesAdmin();
+const minhaConta = () => `<section class="card" aria-labelledby="h-mc"><h2 id="h-mc">Minha conta</h2><p class="muted small">Você entrou como ${esc(sessao.nome)}.</p><button class="btn sec" type="button" onclick="trocarSenha()">Trocar senha</button></section>`;
+aVisao = (...a) => comCab(_aVisao(...a), kAdmin(), "Painel") + sugestoesAdmin() + minhaConta();
 const thAcoes = h => h.replace(/<th( class="noprint")?><\/th>/g, '<th$1><span class="sr-only">Ações</span></th>');
 function removerVideo(bi, vi){
   if(!confirm("Remover este vídeo?")) return;
@@ -932,7 +989,7 @@ function formNovoUsuario(){ return `<section class="card forte" aria-labelledby=
   <form onsubmit="return novoUsuario(event)"><div class="form-grid">
   <div><label class="f" for="nu-t">Tipo</label><select id="nu-t"><option value="aluno">Estudante</option>${tipoAdmin() === "geral" ? Object.entries(TIPOS_ADMIN).map(([k, v]) => `<option value="${k}">${v}</option>`).join("") : ""}</select></div>
   <div><label class="f" for="nu-n">Nome completo</label><input id="nu-n" required autocomplete="off"></div>
-  <div><label class="f" for="nu-i">E-mail (estudante) ou usuário (administrador)</label><input id="nu-i" required autocomplete="off"></div>
+  <div><label class="f" for="nu-i">E-mail</label><input id="nu-i" required autocomplete="off" aria-describedby="nu-a"><p class="ajuda" id="nu-a">A equipe também pode usar um nome curto, mas só recupera a senha sozinho quem usa e-mail.</p></div>
   <div><label class="f" for="nu-s">Senha (mínimo 8 caracteres)</label><input id="nu-s" type="password" minlength="8" required autocomplete="new-password"></div></div>
   <button class="btn" type="submit" style="margin-top:16px">Cadastrar</button></form></section>`; }
 function novoUsuario(e){
@@ -943,7 +1000,7 @@ function novoUsuario(e){
 }
 function listaAdmins(){
   return `<section class="card" aria-labelledby="h-adm"><h2 id="h-adm">Administradores</h2><div class="tw"><table><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>
-  ${D.admins.map(a => `<tr><td>${esc(a.nome)}</td><td>${esc(a.usuario)}</td><td>${TIPOS_ADMIN[a.tipo]}</td><td>${a.id === sessao.id ? "Você" : `<button class="btn sec pq" type="button" onclick="removeAdmin('${a.id}')">Remover</button>`}</td></tr>`).join("")}</tbody></table></div></section>`;
+  ${D.admins.map(a => `<tr><td>${esc(a.nome)}</td><td>${esc(a.usuario)}</td><td>${TIPOS_ADMIN[a.tipo]}</td><td>${a.id === sessao.id ? "Você" : `<button class="btn sec pq" type="button" onclick="resetSenha('${a.id}')">Nova senha</button> <button class="btn sec pq" type="button" onclick="removeAdmin('${a.id}')">Remover</button>`}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function removeAdmin(id){ if(!confirm("Remover este administrador?")) return; api("DELETE", "/usuarios/" + id).then(atualiza).then(render, avisaErro); }
 function sugestoesAdmin(){
@@ -1017,8 +1074,8 @@ function aposRender(){
   b.classList.toggle("modo-foco", r1 === "simulado" && !!sim);
   b.classList.toggle("sem-entrada", h === ultimoHash);
   b.className = b.className.replace(/\brota-\S+/g, "").trim();
-  b.classList.add("rota-" + (!sessao ? (r1 === "cadastro" ? "cadastro" : "login") : ehAdmin() ? "admin" : (ROTULOS[r1] ? r1 : "home")));
-  document.title = `${!sessao ? (r1 === "cadastro" ? "Criar conta" : "Entrar") : ehAdmin() ? "Administração" : (ROTULOS[r1] || "Início")} · IF-ENEM`;
+  b.classList.add("rota-" + (r1 === "nova-senha" ? "login" : !sessao ? (r1 === "cadastro" ? "cadastro" : "login") : ehAdmin() ? "admin" : (ROTULOS[r1] ? r1 : "home")));
+  document.title = `${r1 === "nova-senha" ? "Senha nova" : !sessao ? (r1 === "cadastro" ? "Criar conta" : "Entrar") : ehAdmin() ? "Administração" : (ROTULOS[r1] || "Início")} · IF-ENEM`;
   if(ultimoHash !== null && h !== ultimoHash){ const t = $("#app h1"); if(t){ t.setAttribute("tabindex", "-1"); t.focus({ preventScroll:true }); } }
   ultimoHash = h;
   tick();

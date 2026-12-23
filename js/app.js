@@ -274,11 +274,11 @@ function render(){
   let h = location.hash.replace(/^#/, "") || "/";
   const [, r1, r2, r3] = h.split("/");
   const app = $("#app");
-  if(!sessao){ if(r1 !== "cadastro") h = "/login"; }
+  if(!sessao || r1 === "nova-senha"){ if(r1 !== "cadastro") h = "/login"; }
   else if(ehAdmin() && r1 !== "admin") { location.hash = "#/admin/visao"; return; }
   else if(!ehAdmin() && (r1 === "login" || r1 === "cadastro" || r1 === "" || r1 === "admin")) { location.hash = "#/home"; return; }
   montaMenu();
-  const R = !sessao ? (r1 === "cadastro" ? vCadastro : vLogin)
+  const R = r1 === "nova-senha" ? vNovaSenha : !sessao ? (r1 === "cadastro" ? vCadastro : vLogin)
     : ehAdmin() ? ({visao:aVisao, estudantes:aEstudantes, questoes:aQuestoes, videos:aVideos, config:aConfig}[r2] || aVisao)
     : ({home:vHome, simulados:vSimulados, simulado:vSimulado, resultado:vResultado, videos:vVideos, desempenho:vDesempenho, notificacoes:vNotificacoes}[r1] || vHome);
   app.innerHTML = R(r2, r3);
@@ -565,7 +565,7 @@ function aEstudantes(sel){
       <button class="btn sec pq" onclick="resetSenha('${u.id}')">Nova senha</button>
       <button class="btn perigo pq" onclick="delAluno('${u.id}')">Excluir</button></td></tr>`; }).join("")}</table>` : `<div class="empty">Nenhum estudante cadastrado.</div>`}</div>`;
 }
-function resetSenha(id){ const senha = prompt("Nova senha para o estudante (mín. 8 caracteres):"); if(!senha) return;
+function resetSenha(id){ const senha = prompt("Nova senha para esta conta (mín. 8 caracteres):"); if(!senha) return;
   api("PUT", `/usuarios/${id}/senha`, { senha }).then(() => toast("Senha redefinida."), avisaErro); }
 function delAluno(id){ if(!confirm("Excluir este estudante e todo o histórico dele? Não pode ser desfeito.")) return;
   api("DELETE", "/usuarios/" + id).then(atualiza).then(render, avisaErro); }

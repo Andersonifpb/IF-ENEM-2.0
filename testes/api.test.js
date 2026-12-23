@@ -4,6 +4,7 @@ const { test, before, after } = require("node:test"), assert = require("node:ass
 const { abrirBanco } = require("../servidor/db"), { criarApp, criarPrimeiroAdmin } = require("../servidor/app"), { POR_ID } = require("../servidor/questoes");
 
 let banco, srv, base;
+const emails = [];
 const SENHA = randomUUID();   // senha só deste teste
 const idsQ = [...POR_ID.keys()];
 
@@ -29,7 +30,7 @@ let geral, professor, monitor;
 before(async () => {
   banco = await abrirBanco({ url:process.env.TESTE_DATABASE_URL });
   await criarPrimeiroAdmin(banco, "Chefe", SENHA);
-  srv = criarApp(banco).listen(0); await new Promise(r => srv.once("listening", r));
+  srv = criarApp(banco, { site:"https://site.test", enviarEmail:async m => { emails.push(m); } }).listen(0); await new Promise(r => srv.once("listening", r));
   base = `http://127.0.0.1:${srv.address().port}`;
   geral = await equipe("CHEFE");
   for(const t of ["professor", "monitor"]) assert.equal((await geral.pede("POST", "/api/usuarios", { tipo:t, nome:t, login:t, senha:SENHA })).s, 201);
@@ -172,4 +173,52 @@ test("só as pastas do site são públicas", async () => {
   const s = async r => (await fetch(base + r)).status;
   for(const r of ["/", "/js/app.js", "/css/tema.css", "/pdf/formulario-enem.pdf", "/api/saude"]) assert.equal(await s(r), 200, r);
   for(const r of ["/package.json", "/servidor/app.js", "/.env", "/.git/config", "/revisao/classificacao-questoes.csv", "/js/..%2fpackage.json", "/js/%2e%2e/servidor/app.js", "/api/nada"]) assert.equal(await s(r), 404, r);
+});
+
+const espera = async f => { for(let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 20)); return f(); };
+const pedeLink = async email => { const n = emails.length, r = await navegador().pede("POST", "/api/senha/esqueci", { email }); assert.equal(r.s, 200);
+  await espera(() => emails.length > n); return (emails[n] ? emails[n].texto : "").match(/https:\/\/site\.test\/#\/nova-senha\/([\w-]{43})/)?.[1]; };
+
+test("recuperar senha: link de uso único, com prazo, que derruba as sessões", async () => {
+  const a = await aluno("rec@exemplo.test"), n = navegador(), nova = SENHA + "-nova", troca = (token, senha = nova) => n.pede("POST", "/api/senha/nova", { token, senha });
+  const t1 = await pedeLink("REC@exemplo.test"), t2 = await pedeLink("rec@exemplo.test"); assert.ok(t1 && t2 && t1 !== t2);
+  assert.ok(!JSON.stringify(await banco.consulta("SELECT * FROM recuperacoes")).includes(t1));
+  assert.equal((await troca(t1, "curta")).s, 400);
+  assert.equal((await troca("A".repeat(43))).s, 400); assert.equal((await troca(undefined)).s, 400);
+  const dois = await Promise.all([troca(t1), troca(t1)]); assert.deepEqual(dois.map(r => r.s).sort(), [200, 400]);
+  assert.equal((await troca(t2)).s, 400);   // o outro link também deixa de valer
+  assert.equal((await a.pede("GET", "/api/eu")).j.sessao, null);
+  assert.equal((await n.pede("POST", "/api/entrar", { login:"rec@exemplo.test", senha:SENHA })).s, 401);
+  assert.equal((await n.pede("POST", "/api/entrar", { login:"rec@exemplo.test", senha:nova })).s, 200);
+  const t3 = await pedeLink("rec@exemplo.test"); await banco.consulta("UPDATE recuperacoes SET criada = now() - interval '61 minutes'");
+  assert.equal((await troca(t3)).s, 400);
+  assert.equal((await n.pede("POST", "/api/senha/esqueci", { email:"rec@exemplo.test" })).s, 429);
+});
+
+test("recuperar senha: não revela quem tem conta", async () => {
+  const antes = emails.length, r = await navegador().pede("POST", "/api/senha/esqueci", { email:"ninguem@exemplo.test" });
+  assert.deepEqual([r.s, r.j], [200, {}]); await new Promise(r => setTimeout(r, 150)); assert.equal(emails.length, antes);
+});
+
+test("trocar a própria senha: pede a atual e mantém só esta sessão", async () => {
+  const a = await aluno("troca@exemplo.test"), outro = navegador(); await outro.pede("POST", "/api/entrar", { login:"troca@exemplo.test", senha:SENHA });
+  assert.equal((await a.pede("PUT", "/api/minha-senha", { atual:"errada-123", senha:SENHA + "3" })).s, 400);
+  assert.equal((await navegador().pede("PUT", "/api/minha-senha", { atual:SENHA, senha:SENHA + "3" })).s, 401);
+  assert.equal((await a.pede("PUT", "/api/minha-senha", { atual:SENHA, senha:SENHA + "3" })).s, 200);
+  assert.ok((await a.pede("GET", "/api/eu")).j.sessao); assert.equal((await outro.pede("GET", "/api/eu")).j.sessao, null);
+});
+
+test("equipe com e-mail recupera a senha; só o geral troca a senha da equipe", async () => {
+  assert.equal((await geral.pede("POST", "/api/usuarios", { tipo:"monitor", nome:"M", login:"Equipe@Exemplo.test", senha:SENHA })).s, 201);
+  assert.ok(await pedeLink("equipe@exemplo.test"));
+  assert.equal((await professor.pede("PUT", `/api/usuarios/${monitor.id}/senha`, { senha:SENHA })).s, 403);
+  assert.equal((await geral.pede("PUT", `/api/usuarios/${monitor.id}/senha`, { senha:SENHA })).s, 200);
+  assert.equal((await monitor.pede("GET", "/api/eu")).j.sessao, null);
+  assert.equal((await geral.pede("PUT", `/api/usuarios/${geral.id}/senha`, { senha:SENHA })).s, 403);
+});
+
+test("sem chave de e-mail, a recuperação avisa que está desligada", async () => {
+  const s2 = criarApp(banco).listen(0); await new Promise(r => s2.once("listening", r));
+  const r = await fetch(`http://127.0.0.1:${s2.address().port}/api/senha/esqueci`, { method:"POST", headers:{ "Content-Type":"application/json" }, body:'{"email":"a@exemplo.test"}' });
+  s2.closeAllConnections(); s2.close(); assert.equal(r.status, 503);
 });
