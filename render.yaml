@@ -34,6 +34,7 @@ services:
 databases:
   - name: if-enem-banco
     plan: 0.1c-256mb
+    diskSizeGB: 1   # dá para aumentar depois, mas não diminuir
     region: oregon
     postgresMajorVersion: "18"
     ipAllowList: []   # só o servidor acessa; nada de fora
