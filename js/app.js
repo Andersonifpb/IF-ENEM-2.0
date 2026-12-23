@@ -147,23 +147,57 @@ function ytId(url){
 /* ---------- Sessão / inatividade (RNF06) ---------- */
 let sessao = Store.get("sessao", null);
 let ultimaAtividade = Date.now();
-let sim = null; // simulado em andamento (só em memória: RN06 exceção)
+let sim = null; // simulado em andamento (cópia salva em "andamento", por estudante)
 ["click","keydown","touchstart","mousemove"].forEach(ev => document.addEventListener(ev, () => ultimaAtividade = Date.now(), {passive:true}));
 setInterval(() => {
   if(sessao && Date.now() - ultimaAtividade > CONFIG.sessaoMinutos * 60000){
-    sair(`Sessão encerrada após ${CONFIG.sessaoMinutos} minutos de inatividade.` + (sim ? " As respostas não enviadas foram descartadas." : ""));
+    sair(`Sessão encerrada após ${CONFIG.sessaoMinutos} minutos de inatividade.` + (sim ? " Seu simulado foi salvo: entre de novo para continuar de onde parou." : ""), true);
   }
 }, 5000);
-function sair(aviso){
+function sair(aviso, inativo){
+  salvaSim(inativo ? ultimaAtividade + CONFIG.sessaoMinutos * 60000 : Date.now()); // computador suspenso não conta como tempo de prova
+  if(typeof fecharLupa === "function") fecharLupa();
   sessao = null; sim = null; Store.set("sessao", null);
   fechaModal(); sessionStorage.setItem("aviso", aviso || "");
-  location.hash = "#/login"; render();
+  if(location.hash === "#/login") render(); else location.hash = "#/login"; // desenha uma vez só: o aviso é apagado ao ser mostrado
 }
 const usuarios = () => Store.get("usuarios", []);
 const resultados = () => Store.get("resultados", []);
 const notifs = () => Store.get("notifs", []);
 const usuarioAtual = () => sessao && sessao.role === "aluno" ? usuarios().find(u => u.id === sessao.id) : null;
 const ehAdmin = () => sessao && sessao.role === "admin";
+
+/* ---------- Simulado em andamento: salvo a cada resposta e a cada 5 s ----------
+   "andamento" = { idDoEstudante: { tamanho, ids, resp, idx, seg } }. "seg" é o tempo de prova já usado:
+   com a página fechada ou a sessão encerrada, o cronômetro fica parado. */
+function salvaSim(ate = Date.now()){
+  const u = usuarioAtual(); if(!sim || !u) return;
+  const seg = Math.max(0, Math.round((Math.min(ate, Date.now()) - sim.inicio) / 1000));
+  Store.set("andamento", { ...Store.get("andamento", {}), [u.id]: { tamanho:sim.tamanho, ids:sim.ids, resp:sim.resp, idx:sim.idx, seg } });
+}
+function apagaSim(id){ const a = { ...Store.get("andamento", {}) }; delete a[id]; Store.set("andamento", a); }
+function restauraSim(){
+  const u = usuarioAtual(), a = u && (Store.get("andamento", null) || {})[u.id];
+  if(!a || !Array.isArray(a.ids)) return null;
+  const ids = a.ids.filter(id => QS.some(q => q.n === id)); // questão retirada do banco sai do simulado
+  if(!ids.length) return null;
+  const resp = {}; ids.forEach(id => { if(LETRAS.includes((a.resp || {})[id])) resp[id] = a.resp[id]; });
+  return { tamanho:a.tamanho, ids, resp, idx:Math.max(0, Math.min(ids.length - 1, a.idx || 0)), inicio:Date.now() - (a.seg || 0) * 1000 };
+}
+const simSalvo = () => { try{ return !!JSON.parse(localStorage.getItem("ifenem:andamento"))[sessao.id]; }catch(e){ return false; } };
+setInterval(() => { if(!document.hidden) salvaSim(); }, 5000);
+document.addEventListener("visibilitychange", () => { if(document.hidden) salvaSim(); });
+window.addEventListener("pagehide", () => salvaSim());
+/* Mesma conta em duas abas: as respostas marcadas em uma valem na outra, para que nenhuma salve uma cópia antiga por cima */
+window.addEventListener("storage", e => {
+  if(e.key !== "ifenem:andamento" || !sim) return;
+  const novo = restauraSim(), igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if(novo && igual(novo.ids, sim.ids)){
+    if(igual(novo.resp, sim.resp)) return;   // só o tempo mudou
+    novo.idx = sim.idx;                      // cada aba fica na sua questão
+  } else { if(typeof fecharLupa === "function") fecharLupa(); fechaModal(); }
+  sim = novo; render();
+});
 
 /* ---------- UI helpers ---------- */
 function toast(t){ const el = $("#toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 3200); }
@@ -235,6 +269,7 @@ function montaMenu(){
 /* ---------- Roteador ---------- */
 function render(){
   carregarDados();
+  if(!sim) sim = restauraSim();
   let h = location.hash.replace(/^#/, "") || "/";
   const [, r1, r2, r3] = h.split("/");
   const app = $("#app");
@@ -250,7 +285,7 @@ function render(){
   if(R === vNotificacoes) marcarLidas();
 }
 window.addEventListener("hashchange", render);
-window.addEventListener("beforeunload", e => { if(sim){ e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", e => { salvaSim(); if(sim && !simSalvo()){ e.preventDefault(); e.returnValue = ""; } }); // só avisa se não deu para salvar
 
 /* =====================================================================
    INTERFACE DO ESTUDANTE
@@ -384,10 +419,11 @@ function vSimulado(){
       <button class="btn sec pq" style="width:100%;margin-top:8px" onclick="cancelaSim()">Abandonar</button>
     </aside></div>`;
 }
-function marcar(L){ const id = sim.ids[sim.idx]; if(L) sim.resp[id] = L; else delete sim.resp[id]; render(); }
-function navSim(i){ sim.idx = Math.max(0, Math.min(sim.ids.length-1, i)); render(); }
+function marcar(L){ const id = sim.ids[sim.idx]; if(L) sim.resp[id] = L; else delete sim.resp[id]; salvaSim(); render(); }
+function navSim(i){ sim.idx = Math.max(0, Math.min(sim.ids.length-1, i)); salvaSim(); render(); }
 function cancelaSim(){ modal(`<h3>Abandonar simulado?</h3><p>As respostas serão descartadas e nada será registrado.</p>
-  <div class="row"><button class="btn perigo" onclick="sim=null;fechaModal();location.hash='#/simulados'">Abandonar</button><button class="btn sec" onclick="fechaModal()">Continuar</button></div>`, "sm"); }
+  <div class="row"><button class="btn perigo" onclick="abandonaSim()">Abandonar</button><button class="btn sec" onclick="fechaModal()">Continuar</button></div>`, "sm"); }
+function abandonaSim(){ apagaSim(sessao.id); sim = null; fechaModal(); if(location.hash === "#/simulados") render(); else location.hash = "#/simulados"; }
 function confirmaFim(){
   const falta = sim.ids.length - Object.keys(sim.resp).length;
   modal(`<h3>Enviar respostas?</h3>
@@ -413,7 +449,7 @@ function finalizaSim(){ // RN06, RN07, RN08, RN09
         texto:"Selecionamos vídeo-aulas sobre os assuntos em que você mais errou.", link:"#/videos" });
     Store.set("notifs", ns);
   }
-  sim = null; fechaModal(); location.hash = "#/resultado/" + r.id;
+  apagaSim(u.id); sim = null; fechaModal(); location.hash = "#/resultado/" + r.id;
 }
 
 function barraTopicos(topicos){
@@ -532,7 +568,7 @@ function resetSenha(id){ const s = prompt("Nova senha para o estudante (mín. 6 
   hash(s).then(h => { const us = usuarios(); us.find(u => u.id === id).hash = h; Store.set("usuarios", us); toast("Senha redefinida."); }); }
 function delAluno(id){ if(!confirm("Excluir este estudante e todo o histórico dele? Não pode ser desfeito.")) return;
   Store.set("usuarios", usuarios().filter(u => u.id !== id)); Store.set("resultados", resultados().filter(r => r.userId !== id));
-  Store.set("notifs", notifs().filter(n => n.userId !== id)); render(); }
+  Store.set("notifs", notifs().filter(n => n.userId !== id)); apagaSim(id); render(); }
 
 function aQuestoes(){
   return `<h1>Questões</h1>
@@ -600,7 +636,7 @@ function aConfig(){
   <div class="card"><h2>Zona de risco</h2><p class="muted small">Apaga todos os dados locais (alunos, resultados, avisos e edições).</p>
     <button class="btn perigo" onclick="limparTudo()">Apagar tudo</button></div></div>`;
 }
-const CHAVES = ["usuarios","resultados","notifs","overrides","admin"];
+const CHAVES = ["usuarios","resultados","notifs","overrides","admin","andamento"];
 function baixar(nome, txt, tipo="application/json"){ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], {type:tipo})); a.download = nome; a.click(); }
 function exportar(){ const d = {}; CHAVES.forEach(k => d[k] = Store.get(k, null)); baixar(`ifenem-backup-${hoje()}.json`, JSON.stringify(d, null, 2)); }
 function importar(inp){ const f = inp.files[0]; if(!f) return; const r = new FileReader();
@@ -624,5 +660,5 @@ document.addEventListener("keydown", e => {
   const k = e.key.toUpperCase();
   if(LETRAS.includes(k)) marcar(k); else if(e.key === "ArrowRight") navSim(sim.idx+1); else if(e.key === "ArrowLeft") navSim(sim.idx-1);
 });
-
-render();
+/* A primeira tela é desenhada no fim do tema.js, quando o banco de questões já está carregado
+   (antes disso, um simulado salvo não encontraria as suas questões). */

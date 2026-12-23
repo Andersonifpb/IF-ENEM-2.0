@@ -101,12 +101,17 @@ const _salvarDados = salvarDados;
 salvarDados = function(){ _salvarDados(); const o = Store.get("overrides", {}); o.versao = BANCO_VERSAO; o.questoes = soAjustes(); o.removidos = [...REMOVIDOS]; Store.set("overrides", o); };
 
 /* Sorteio sem repetição (Fisher-Yates) */
-iniciarSimulado = function(n){
+iniciarSimulado = function(n, novo){
+  if(sim && !novo){
+    modal(`<h3>Você tem um simulado em andamento</h3><p>${resumoAndamento()} Se começar outro, as respostas dele serão descartadas.</p>
+      <div class="row"><button class="btn" type="button" onclick="fechaModal();location.hash='#/simulado'">Continuar o atual</button><button class="btn perigo" type="button" onclick="fechaModal();iniciarSimulado(${n},true)">Começar outro</button></div>`, "sm");
+    return;
+  }
   const pool = QS.map(q => q.n);
   for(let i = pool.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   const ids = pool.slice(0, Math.min(n, pool.length)).sort((a, b) => a - b);
   sim = { tamanho:n, ids, resp:{}, idx:0, inicio:Date.now() };
-  vSimulado.mapa = undefined;
+  vSimulado.mapa = undefined; salvaSim();
   location.hash = "#/simulado"; render();
 };
 
@@ -214,6 +219,9 @@ montaMenu = function(){
 };
 
 /* ---------- 7. Início ---------- */
+const resumoAndamento = () => `Questão ${sim.idx + 1} de ${sim.ids.length}, ${Object.keys(sim.resp).length} respondida(s).`;
+const avisoAndamento = () => sim ? `<div class="retomar bloco-lima" role="status"><p><b>Simulado em andamento.</b> ${resumoAndamento()}</p>
+      <div class="row"><a class="btn" href="#/simulado">Continuar <span class="seta" aria-hidden="true">→</span></a><button class="btn sec" type="button" onclick="cancelaSim()">Abandonar</button></div></div>` : "";
 const linhasSimulado = () => CONFIG.tamanhosSimulado.map(n => `<button type="button" class="sim-linha" onclick="iniciarSimulado(${n})">
     <span class="sr-only">Começar simulado de</span><span class="sim-linha-n">${n}</span>
     <span class="sim-linha-t"><b>${nomeSim(n)}</b><span>${n} questões sorteadas</span></span>
@@ -250,6 +258,7 @@ vHome = function(){
       <p class="lead">Questões reais de 2024 e 2025, sorteadas a cada simulado, com cronômetro e correção na hora.</p>
     </header>
     <div class="home-main">
+      ${avisoAndamento()}
       <section class="secao home-sims" aria-labelledby="h-sim">${secaoT(sec(), "Simulados", "Escolha o tamanho", "h-sim")}
         <div class="sim-lista">${linhasSimulado()}</div></section>
       ${resumo}
@@ -274,10 +283,8 @@ vHome = function(){
 /* ---------- 8. Simulados ---------- */
 vSimulados = function(){
   const n25 = QS.filter(q => q.ano === 2025).length, n24 = QS.filter(q => q.ano === 2024).length;
-  const andamento = sim ? `<div class="retomar bloco-lima" role="status"><p><b>Simulado em andamento.</b> Questão ${sim.idx + 1} de ${sim.ids.length}, ${Object.keys(sim.resp).length} respondida(s).</p>
-      <div class="row"><a class="btn" href="#/simulado">Continuar <span class="seta" aria-hidden="true">→</span></a><button class="btn sec" type="button" onclick="cancelaSim()">Abandonar</button></div></div>` : "";
   return `${cab("Simulados", "Simulados · Matemática e suas Tecnologias", `Cada simulado sorteia questões reais do ENEM, sem repetir. O cronômetro segue o ritmo da prova: 3 minutos por questão.`)}
-  ${andamento}
+  ${avisoAndamento()}
   <div class="sim-pg">
     <figure class="sim-fig duotone"><img src="${fotoUrl("simuladao.webp")}" alt="" loading="lazy" decoding="async" onerror="${semFoto}"></figure>
     <div class="sim-lista grande">${linhasSimulado()}</div>
