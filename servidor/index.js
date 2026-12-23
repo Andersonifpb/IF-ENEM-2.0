@@ -2,7 +2,7 @@ const path = require("node:path");
 const { abrirBanco } = require("./db"), { criarApp, criarPrimeiroAdmin } = require("./app"), { criarEmail } = require("./email");
 
 async function iniciar(){
-  const banco = await abrirBanco({ url:process.env.DATABASE_URL, pasta:path.join(__dirname, "..", ".dados") });
+  const banco = await abrirBanco({ url:process.env.TURSO_DATABASE_URL, chave:process.env.TURSO_AUTH_TOKEN, pasta:path.join(__dirname, "..", ".dados") });
   await criarPrimeiroAdmin(banco, process.env.ADMIN_USUARIO, process.env.ADMIN_SENHA);
   const porta = Number(process.env.PORT) || 3000;
   const producao = process.env.NODE_ENV === "production";

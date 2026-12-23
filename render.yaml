@@ -1,11 +1,11 @@
 # Configuração da Render (Blueprint). Nada é criado até alguém aplicar este arquivo no painel.
-# ATENÇÃO: os dois planos abaixo são PAGOS. Para só experimentar, troque os dois por "free", sabendo que
-# o banco grátis não tem backup e é apagado depois de 30 dias (mais 14 de tolerância).
+# O banco fica na Turso, fora da Render. O plano grátis do site dorme quando fica parado: a primeira visita demora
+# cerca de 1 minuto. Para deixar sempre ligado, troque "plan: free" por "plan: 0.5c-512mb" (pago).
 services:
   - type: web
     name: if-enem
     runtime: node
-    plan: 0.5c-512mb
+    plan: free
     region: oregon
     buildCommand: npm ci --omit=dev
     startCommand: npm start
@@ -14,10 +14,11 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: if-enem-banco
-          property: connectionString
+      # Banco: endereço (libsql://...) e chave de acesso, copiados do painel da Turso. A chave dá acesso total: só no painel.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
       # Recuperação de senha por e-mail (Resend). Sem estes valores, ela fica desligada e o resto funciona.
       - key: RESEND_API_KEY
         sync: false
@@ -30,11 +31,3 @@ services:
         sync: false
       - key: ADMIN_SENHA
         sync: false
-
-databases:
-  - name: if-enem-banco
-    plan: 0.1c-256mb
-    diskSizeGB: 1   # dá para aumentar depois, mas não diminuir
-    region: oregon
-    postgresMajorVersion: "18"
-    ipAllowList: []   # só o servidor acessa; nada de fora

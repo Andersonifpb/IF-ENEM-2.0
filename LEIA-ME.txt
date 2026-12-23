@@ -11,7 +11,7 @@ O site precisa do servidor: abrir index.html direto do disco não funciona mais.
 servidor/            contas, permissões, correção e banco de dados
 servidor/migracoes/  tabelas do banco (para mudar, crie um arquivo novo; não edite os antigos)
 js/servidor.js       parte do site que conversa com o servidor
-render.yaml          configuração da Render (planos pagos; leia o aviso no começo do arquivo)
+render.yaml          configuração da Render (o site; o banco fica na Turso)
 
 As instruções abaixo são da versão antiga, sem servidor.
 

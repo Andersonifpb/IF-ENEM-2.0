@@ -1,4 +1,4 @@
-/* npm test · usa um Postgres embutido em memória. Para testar em um Postgres de verdade, defina TESTE_DATABASE_URL
+/* npm test · usa um banco em arquivo temporário. Para testar na Turso, defina TESTE_TURSO_URL e TESTE_TURSO_TOKEN
    com um banco VAZIO, só de testes. */
 const { test, before, after } = require("node:test"), assert = require("node:assert/strict"), { randomUUID } = require("node:crypto");
 const { abrirBanco } = require("../servidor/db"), { criarApp, criarPrimeiroAdmin } = require("../servidor/app"), { POR_ID } = require("../servidor/questoes");
@@ -28,7 +28,7 @@ const sim = (n = 3, resp = {}) => ({ id:randomUUID(), tamanho:15, ids:idsQ.slice
 let geral, professor, monitor;
 
 before(async () => {
-  banco = await abrirBanco({ url:process.env.TESTE_DATABASE_URL });
+  banco = await abrirBanco({ url:process.env.TESTE_TURSO_URL, chave:process.env.TESTE_TURSO_TOKEN });
   await criarPrimeiroAdmin(banco, "Chefe", SENHA);
   srv = criarApp(banco, { site:"https://site.test", enviarEmail:async m => { emails.push(m); } }).listen(0); await new Promise(r => srv.once("listening", r));
   base = `http://127.0.0.1:${srv.address().port}`;
@@ -66,7 +66,7 @@ test("entrar e sair: a sessão antiga deixa de valer", async () => {
 
 test("sessão parada por mais de 2 horas expira", async () => {
   const a = await aluno("parada@exemplo.test");
-  await banco.consulta("UPDATE sessoes SET vista = now() - interval '121 minutes' WHERE usuario_id = $1", [a.id]);
+  await banco.consulta("UPDATE sessoes SET vista = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-121 minutes') WHERE usuario_id = $1", [a.id]);
   assert.equal((await a.pede("PUT", "/api/andamento", { sim:sim() })).s, 401);
 });
 
@@ -190,7 +190,7 @@ test("recuperar senha: link de uso único, com prazo, que derruba as sessões", 
   assert.equal((await a.pede("GET", "/api/eu")).j.sessao, null);
   assert.equal((await n.pede("POST", "/api/entrar", { login:"rec@exemplo.test", senha:SENHA })).s, 401);
   assert.equal((await n.pede("POST", "/api/entrar", { login:"rec@exemplo.test", senha:nova })).s, 200);
-  const t3 = await pedeLink("rec@exemplo.test"); await banco.consulta("UPDATE recuperacoes SET criada = now() - interval '61 minutes'");
+  const t3 = await pedeLink("rec@exemplo.test"); await banco.consulta("UPDATE recuperacoes SET criada = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-61 minutes')");
   assert.equal((await troca(t3)).s, 400);
   assert.equal((await n.pede("POST", "/api/senha/esqueci", { email:"rec@exemplo.test" })).s, 429);
 });
@@ -244,7 +244,7 @@ test("plano grátis: 10 questões por dia, contadas uma vez, inclusive em simula
   assert.equal((await envia(lote(6, 5))).s, 402);
   const juntos = await Promise.all([envia(lote(6, 4)), envia(lote(10, 4)), envia(lote(14, 4))]);
   assert.deepEqual(juntos.map(r => r.s).sort(), [201, 402, 402]); assert.equal(await usadas(), 10);
-  await banco.consulta("UPDATE uso SET dia = dia - 1 WHERE usuario_id = $1", [a.id]);   // virou o dia
+  await banco.consulta("UPDATE uso SET dia = date(dia, '-1 day') WHERE usuario_id = $1", [a.id]);   // virou o dia
   assert.equal((await envia(s)).s, 201); assert.equal(await usadas(), 0);                // começou ontem: já estava contado
   assert.equal((await poe(lote(0, 10))).s, 200);
 });
@@ -259,7 +259,7 @@ test("plano pago: ilimitado, com prazo, e só o administrador geral muda", async
   assert.equal((await envia(lote(0, 45))).s, 201); assert.equal((await envia(lote(45, 45))).s, 201);
   const p = (await a.pede("GET", "/api/eu")).j.plano; assert.equal(p.tipo, "pago"); assert.ok(Math.abs(new Date(p.ate) - Date.now() - 30 * 864e5) < 6e5);
   const aberto = lote(0, 30); assert.equal((await a.pede("PUT", "/api/andamento", { sim:aberto, forca:true })).s, 200);
-  await banco.consulta("UPDATE usuarios SET plano_ate = now() - interval '1 second' WHERE id = $1", [a.id]);
+  await banco.consulta("UPDATE usuarios SET plano_ate = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 second') WHERE id = $1", [a.id]);
   assert.equal((await envia(lote(0, 1))).s, 402); assert.equal((await envia(aberto)).s, 201);   // o que já tinha começado pode terminar
   assert.equal((await geral.pede("GET", "/api/eu")).j.usuarios.find(u => u.id === a.id).pago, false);
 });
