@@ -75,10 +75,20 @@ function juntarVideos(){
     b.videos = [...lista, ...antes.values()];
   });
 }
+/* Até a versão 2 o banco inteiro era salvo junto com qualquer ajuste, com "geral" e "m" em todas as questões.
+   Esses dois valores são ignorados nos ajustes antigos, para não esconder a classificação do banco. */
+function ajustesQuestoes(o){
+  if(o.versao === BANCO_VERSAO) return o.questoes || [];
+  if(o.versao !== 2) return [];
+  return (o.questoes || []).map(q => ({ n:q.n, gab:q.gab, assunto:q.assunto === "geral" ? null : q.assunto, dif:q.dif === "m" ? null : q.dif }));
+}
+/* Só o que difere do banco é salvo: assim uma correção futura no banco-dados.js vale também para quem já fez ajustes. */
+const soAjustes = () => QS.map(q => { const b = BANCO.find(x => x.n === q.n), a = { n:q.n };
+  CAMPOS_EDITAVEIS.forEach(k => { if(b && q[k] !== b[k]) a[k] = q[k]; }); return a; }).filter(a => Object.keys(a).length > 1);
 const _carregarDados = carregarDados;
 carregarDados = function(){
   _carregarDados();
-  const o = Store.get("overrides", {}), ov = o.versao === BANCO_VERSAO ? (o.questoes || []) : [];
+  const o = Store.get("overrides", {}), ov = ajustesQuestoes(o);
   QS = BANCO.map(b => {
     const q = { ...b }, a = ov.find(x => x.n === b.n);
     if(a) CAMPOS_EDITAVEIS.forEach(k => { if(a[k] != null) q[k] = a[k]; });
@@ -88,7 +98,7 @@ carregarDados = function(){
   juntarVideos();
 };
 const _salvarDados = salvarDados;
-salvarDados = function(){ _salvarDados(); const o = Store.get("overrides", {}); o.versao = BANCO_VERSAO; o.removidos = [...REMOVIDOS]; Store.set("overrides", o); };
+salvarDados = function(){ _salvarDados(); const o = Store.get("overrides", {}); o.versao = BANCO_VERSAO; o.questoes = soAjustes(); o.removidos = [...REMOVIDOS]; Store.set("overrides", o); };
 
 /* Sorteio sem repetição (Fisher-Yates) */
 iniciarSimulado = function(n){
