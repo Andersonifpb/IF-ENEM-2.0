@@ -171,8 +171,6 @@ vCadastro = function(){
       <form onsubmit="return fazCadastro(event)">
         <label class="f" for="cn">Nome completo</label><input id="cn" type="text" required autocomplete="name">
         <label class="f" for="ce">E-mail</label><input id="ce" type="email" required autocomplete="email" inputmode="email">
-        <label class="f" for="cd">Matrícula ou CPF</label><input id="cd" type="text" required autocomplete="off" aria-describedby="cd-a">
-        <p class="ajuda" id="cd-a">Usado só para evitar contas duplicadas.</p>
         <label class="f" for="cs">Senha</label>${campoSenha("cs", "new-password", 'minlength="6" aria-describedby="cs-a"')}
         <p class="ajuda" id="cs-a">Mínimo de 6 caracteres.</p>
         <label class="f" for="cs2">Confirmar senha</label>${campoSenha("cs2", "new-password")}
@@ -944,12 +942,11 @@ function formNovoUsuario(){ return `<section class="card forte" aria-labelledby=
   <div><label class="f" for="nu-t">Tipo</label><select id="nu-t"><option value="aluno">Estudante</option>${tipoAdmin() === "geral" ? Object.entries(TIPOS_ADMIN).map(([k, v]) => `<option value="${k}">${v}</option>`).join("") : ""}</select></div>
   <div><label class="f" for="nu-n">Nome completo</label><input id="nu-n" required autocomplete="off"></div>
   <div><label class="f" for="nu-i">E-mail (estudante) ou usuário (administrador)</label><input id="nu-i" required autocomplete="off"></div>
-  <div><label class="f" for="nu-d">Documento do estudante (matrícula ou CPF)</label><input id="nu-d" autocomplete="off"></div>
   <div><label class="f" for="nu-s">Senha (mínimo 8 caracteres)</label><input id="nu-s" type="password" minlength="8" required autocomplete="new-password"></div></div>
   <button class="btn" type="submit" style="margin-top:16px">Cadastrar</button></form></section>`; }
 async function novoUsuario(e){
   e.preventDefault();
-  const t = $("#nu-t").value, nome = $("#nu-n").value.trim(), id = $("#nu-i").value.trim(), s = $("#nu-s").value, doc = $("#nu-d").value.trim();
+  const t = $("#nu-t").value, nome = $("#nu-n").value.trim(), id = $("#nu-i").value.trim(), s = $("#nu-s").value;
   if(t !== "aluno"){
     if(tipoAdmin() !== "geral") return toast("Só o administrador geral cria administradores."), false;
     const as = Store.get("admins", []);
@@ -957,9 +954,8 @@ async function novoUsuario(e){
     const sal = "ifenem-" + uid(); as.push({ id:uid(), usuario:id, nome, tipo:t, sal, hash:await hashSal(s, sal), criado:new Date().toISOString() }); Store.set("admins", as);
   } else {
     const email = id.toLowerCase(), us = usuarios();
-    if(!doc) return toast("Informe o documento do estudante."), false;
-    if(us.some(u => u.email === email || u.doc === doc)) return toast("Já existe uma conta com este e-mail ou documento."), false;
-    us.push({ id:uid(), nome, email, doc, hash:await hash(s), criado:new Date().toISOString() }); Store.set("usuarios", us);
+    if(us.some(u => u.email === email)) return toast("Já existe uma conta com este e-mail."), false;
+    us.push({ id:uid(), nome, email, hash:await hash(s), criado:new Date().toISOString() }); Store.set("usuarios", us);
   }
   toast("Usuário cadastrado."); render(); return false;
 }

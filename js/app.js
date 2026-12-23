@@ -116,6 +116,12 @@ const Store = {
   get(k, def){ try{ const v = localStorage.getItem("ifenem:"+k); return v ? JSON.parse(v) : def; }catch(e){ return k in mem ? mem[k] : def; } },
   set(k, v){ try{ localStorage.setItem("ifenem:"+k, JSON.stringify(v)); }catch(e){ mem[k] = v; } }
 };
+/* A versão antiga pedia "Matrícula ou CPF". O dado não é mais usado: sai do que ficou salvo neste navegador. */
+function apagaDocumentos(){
+  const us = Store.get("usuarios", null);
+  if(Array.isArray(us) && us.some(u => u && "doc" in u)) Store.set("usuarios", us.map(({ doc, ...u }) => u));
+}
+apagaDocumentos();
 async function hash(txt){
   try{
     const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ifenem|" + txt));
@@ -297,7 +303,6 @@ function vCadastro(){
     <form onsubmit="return fazCadastro(event)">
       <label class="f" for="cn">Nome completo *</label><input id="cn" type="text" required>
       <label class="f" for="ce">E-mail *</label><input id="ce" type="email" required>
-      <label class="f" for="cd">Matrícula ou CPF *</label><input id="cd" type="text" required>
       <label class="f" for="cs">Senha * (mín. 6 caracteres)</label><input id="cs" type="password" minlength="6" required autocomplete="new-password">
       <label class="f" for="cs2">Confirmar senha *</label><input id="cs2" type="password" required autocomplete="new-password">
       <div id="cerr"></div>
@@ -308,14 +313,14 @@ function vCadastro(){
 }
 async function fazCadastro(e){
   e.preventDefault();
-  const nome = $("#cn").value.trim(), email = $("#ce").value.trim().toLowerCase(), doc = $("#cd").value.replace(/[\s.\-\/]/g,"").toLowerCase(), s = $("#cs").value, err = $("#cerr");
+  const nome = $("#cn").value.trim(), email = $("#ce").value.trim().toLowerCase(), s = $("#cs").value, err = $("#cerr");
   const erro = m => { err.innerHTML = `<div class="msg err">${m}</div>`; return false; };
-  if(!nome || !email || !doc || !s) return erro("Preencha todos os campos obrigatórios.");          // RN02
+  if(!nome || !email || !s) return erro("Preencha todos os campos obrigatórios.");          // RN02
   if(s.length < 6) return erro("A senha deve ter ao menos 6 caracteres.");
   if(s !== $("#cs2").value) return erro("As senhas não conferem.");
   const us = usuarios();
-  if(us.some(u => u.email === email || u.doc === doc)) return erro("Já existe uma conta com este e-mail ou documento."); // RN01
-  const u = { id:uid(), nome, email, doc, hash:await hash(s), criado:new Date().toISOString() };
+  if(us.some(u => u.email === email)) return erro("Já existe uma conta com este e-mail."); // RN01
+  const u = { id:uid(), nome, email, hash:await hash(s), criado:new Date().toISOString() };
   us.push(u); Store.set("usuarios", us);
   sessao = { role:"aluno", id:u.id }; Store.set("sessao", sessao); ultimaAtividade = Date.now();
   location.hash = "#/home"; render(); toast("Conta criada com sucesso!"); return false;
@@ -517,7 +522,7 @@ function aEstudantes(sel){
   const us = usuarios(), rs = resultados();
   const det = id => { const u = us.find(x => x.id === id); if(!u) return ""; const st = statsAluno(id);
     return `<div class="card" style="margin-bottom:16px"><div class="row sp"><h2 style="margin:0">${esc(u.nome)}</h2><a href="#/admin/estudantes">Fechar ✕</a></div>
-      <p class="muted small">${esc(u.email)} · doc: ${esc(u.doc)} · cadastro: ${fmtData(u.criado)}</p>
+      <p class="muted small">${esc(u.email)} · cadastro: ${fmtData(u.criado)}</p>
       <div class="grid g4"><div class="stat"><b>${st.simulados}</b><span>simulados</span></div><div class="stat"><b>${st.resp}</b><span>respondidas</span></div>
       <div class="stat"><b class="ok-c">${st.ac}</b><span>acertos</span></div><div class="stat"><b class="er-c">${st.er}</b><span>erros</span></div></div>
       <h3 style="margin-top:14px">Por assunto</h3>${barraTopicos(st.topicos)}</div>`; };
@@ -604,7 +609,7 @@ const CHAVES = ["usuarios","resultados","notifs","overrides","admin"];
 function baixar(nome, txt, tipo="application/json"){ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], {type:tipo})); a.download = nome; a.click(); }
 function exportar(){ const d = {}; CHAVES.forEach(k => d[k] = Store.get(k, null)); baixar(`ifenem-backup-${hoje()}.json`, JSON.stringify(d, null, 2)); }
 function importar(inp){ const f = inp.files[0]; if(!f) return; const r = new FileReader();
-  r.onload = () => { try{ const d = JSON.parse(r.result); CHAVES.forEach(k => { if(d[k] != null) Store.set(k, d[k]); }); render(); toast("Backup importado."); }catch(e){ toast("Arquivo inválido."); } };
+  r.onload = () => { try{ const d = JSON.parse(r.result); CHAVES.forEach(k => { if(d[k] != null) Store.set(k, d[k]); }); apagaDocumentos(); render(); toast("Backup importado."); }catch(e){ toast("Arquivo inválido."); } };
   r.readAsText(f); }
 function gerarCodigo(){
   const q = QS.map(x => `  [${x.ano}, "${x.gab}", "${x.assunto}"]`).join(",\n");
