@@ -30,7 +30,13 @@ function recebe(d){
 }
 const atualiza = async () => recebe(await api("GET", "/eu"));
 
+/* A versão antiga pedia "Matrícula ou CPF". O dado não é mais usado: sai do que ficou salvo neste navegador. */
+function apagaDocumentos(){
+  const us = Store.get("usuarios", null);
+  if(Array.isArray(us) && us.some(u => u && "doc" in u)) Store.set("usuarios", us.map(({ doc, ...u }) => u));
+}
 async function iniciar(){
+  apagaDocumentos();
   try {
     const pendente = Store.get("sair", null);   // saiu sem internet: encerra a sessão antes de tudo
     if(pendente) await encerra(pendente);
