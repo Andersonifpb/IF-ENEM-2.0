@@ -212,6 +212,10 @@ function statsAluno(uidv){
   if(ehAdmin()) return D.stats[uidv] || { simulados:0, resp:0, ac:0, er:0, topicos:{} };   // a equipe recebe os totais já somados
   const rs = resultados().filter(r => r.userId === uidv);
   const t = { simulados: rs.length, resp: 0, ac: 0, er: 0, topicos: {} };
+  if(D.topicos){   // plano grátis: o servidor manda os totais, sem as respostas de cada simulado
+    rs.forEach(r => { t.resp += r.total; t.ac += r.ac; t.er += r.er; });
+    t.topicos = JSON.parse(JSON.stringify(D.topicos)); return t;
+  }
   rs.forEach(r => r.itens.forEach(i => {
     t.resp++; i.ok ? t.ac++ : t.er++;
     const x = t.topicos[i.assunto] ||= { total:0, ac:0, er:0 };
@@ -422,7 +426,7 @@ function vSimulado(){
 }
 function marcar(L){ const id = sim.ids[sim.idx]; if(L) sim.resp[id] = L; else delete sim.resp[id]; sim.mud[id] = 1; salvaSim(); agendaEnvio(); render(); }
 function navSim(i){ sim.idx = Math.max(0, Math.min(sim.ids.length-1, i)); salvaSim(); render(); }
-function cancelaSim(){ modal(`<h3>Abandonar simulado?</h3><p>As respostas serão descartadas e nada será registrado.</p>
+function cancelaSim(){ modal(`<h3>Abandonar simulado?</h3><p>As respostas serão descartadas e nada será registrado.${D.plano.tipo === "gratis" ? " As questões sorteadas continuam contando no limite do dia." : ""}</p>
   <div class="row"><button class="btn perigo" onclick="abandonaSim()">Abandonar</button><button class="btn sec" onclick="fechaModal()">Continuar</button></div>`, "sm"); }
 function abandonaSim(){ const id = sim.id; Promise.resolve(enviando).then(() => api("DELETE", "/andamento/" + id)).catch(avisaErro); apagaSim(sessao.id); sim = null; fechaModal(); if(location.hash === "#/simulados") render(); else location.hash = "#/simulados"; }
 function confirmaFim(){
@@ -448,7 +452,8 @@ async function finalizaSim(){ // RN06, RN07, RN08, RN09
     if(sg.lista.length && !sg.geral) avisos.push({ titulo:"Vídeo-aulas sugeridas para você", texto:"Selecionamos vídeo-aulas sobre os assuntos em que você mais errou.", link:"#/videos" });
   }
   try {
-    const { resultado } = await api("POST", "/resultados", { sim:s, avisos });
+    const { resultado, plano, topicos } = await api("POST", "/resultados", { sim:s, avisos });
+    D.plano = plano; D.topicos = topicos;
     D.resultados = [...D.resultados.filter(r => r.id !== resultado.id), resultado];
     D.avisos.push(...avisos.map(a => ({ ...a, id:uid(), userId:u.id, data:resultado.data, lida:false })));
     apagaSim(u.id); sim = null; fechaModal(); location.hash = "#/resultado/" + resultado.id;
@@ -563,11 +568,25 @@ function aEstudantes(sel){
       <div class="stat"><b class="ok-c">${st.ac}</b><span>acertos</span></div><div class="stat"><b class="er-c">${st.er}</b><span>erros</span></div></div>
       <h3 style="margin-top:14px">Por assunto</h3>${barraTopicos(st.topicos)}</div>`; };
   return `<h1>Estudantes</h1>${sel ? det(sel) : ""}
-  <div class="card tw">${us.length ? `<table><tr><th>Nome</th><th>E-mail</th><th>Simulados</th><th>Acertos</th><th></th></tr>
-    ${us.map(u => { const st = statsAluno(u.id); return `<tr><td>${esc(u.nome)}</td><td>${esc(u.email)}</td><td>${st.simulados}</td><td>${pct(st.ac, st.resp)}%</td>
+  <div class="card tw">${us.length ? `<table><tr><th>Nome</th><th>E-mail</th><th>Plano</th><th>Simulados</th><th>Acertos</th><th></th></tr>
+    ${us.map(u => { const st = statsAluno(u.id); return `<tr><td>${esc(u.nome)}</td><td>${esc(u.email)}</td><td>${nomePlano(u)}</td><td>${st.simulados}</td><td>${pct(st.ac, st.resp)}%</td>
       <td class="row"><a class="btn sec pq" href="#/admin/estudantes/${u.id}">Ver</a>
+      ${sessao.tipo === "geral" ? `<button class="btn sec pq" onclick="mudaPlano('${u.id}')">Plano</button>` : ""}
       <button class="btn sec pq" onclick="resetSenha('${u.id}')">Nova senha</button>
       <button class="btn perigo pq" onclick="delAluno('${u.id}')">Excluir</button></td></tr>`; }).join("")}</table>` : `<div class="empty">Nenhum estudante cadastrado.</div>`}</div>`;
+}
+const nomePlano = u => u.pago ? `Pago${u.planoAte ? " até " + new Date(u.planoAte).toLocaleDateString("pt-BR") : ""}` : "Grátis";
+function mudaPlano(id){
+  const u = D.usuarios.find(x => x.id === id); if(!u) return;
+  modal(`<h3>Plano de ${esc(u.nome)}</h3><p>Agora: <b>${nomePlano(u)}</b>. A troca vale na hora e não faz cobrança.</p>
+    <form onsubmit="return salvaPlano(event,'${id}')"><label class="f" for="pl">Novo plano</label>
+    <select id="pl"><option value="gratis">Grátis</option><option value="30">Pago por 30 dias</option><option value="365">Pago por 365 dias</option><option value="pago">Pago sem prazo</option></select>
+    <div class="row" style="margin-top:16px"><button class="btn" type="submit">Salvar</button><button class="btn sec" type="button" onclick="fechaModal()">Cancelar</button></div></form>`, "sm");
+}
+function salvaPlano(e, id){
+  e.preventDefault(); const v = $("#pl").value, dias = Number(v) || null;
+  api("PUT", `/usuarios/${id}/plano`, { plano:v === "gratis" ? "gratis" : "pago", dias }).then(atualiza).then(() => { fechaModal(); render(); toast("Plano alterado."); }, avisaErro);
+  return false;
 }
 function resetSenha(id){ const senha = prompt("Nova senha para esta conta (mín. 8 caracteres):"); if(!senha) return;
   api("PUT", `/usuarios/${id}/senha`, { senha }).then(() => toast("Senha redefinida."), avisaErro); }

@@ -2,7 +2,7 @@
    "D" é a cópia, em memória, do que o servidor mandou para a conta que entrou. As telas leem daqui.
    No navegador fica só o simulado em andamento, para não perder respostas se a internet cair. */
 const semDados = () => ({ usuarios:[], resultados:[], avisos:[], sugestoes:[], admins:[], stats:{}, geral:{ simulados:0, media:0 },
-  conteudo:{ versao:0, dados:{} }, foto:"" });
+  conteudo:{ versao:0, dados:{} }, foto:"", plano:{ tipo:"gratis", limite:10, usadas:0 }, topicos:null });
 let D = semDados(), pronto = false, saindo = null;
 
 const novoId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
@@ -78,6 +78,11 @@ async function enviaSim(ate){
     Object.keys(sim.mud).forEach(n => { if(sim.resp[n] === s.resp[n]) delete sim.mud[n]; });
     salvaSim(); if(Object.keys(sim.mud).length) agendaEnvio();
   }, e => {
+    if(e.status === 402 && mesmo()){               // limite do plano grátis: o servidor não aceitou este simulado
+      if(typeof fecharLupa === "function") fecharLupa(); fechaModal();
+      apagaSim(sessao.id); sim = null; toast(e.message); location.hash = "#/simulados";
+      return atualiza().catch(() => {}).then(render);
+    }
     if(e.status !== 409 || !mesmo()) return;       // sem conexão: a próxima tentativa vem em até 30 s
     if(e.atual && e.atual.dados.id === s.id){ somaRespostas(e.atual); salvaSim(); render(); return agendaEnvio(); }
     if(typeof fecharLupa === "function") fecharLupa(); fechaModal();

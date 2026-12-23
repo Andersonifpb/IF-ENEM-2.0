@@ -5,6 +5,9 @@ const { gerarHash, conferir } = require("./senha"), { POR_ID, BANCO_VERSAO, ques
 const RAIZ = path.join(__dirname, "..");
 const PARADA_MAX = "2 hours", VIDA_MAX = "7 days";       // sessão sem uso / idade máxima da sessão
 const EQUIPE = ["geral", "professor", "monitor"], EDITORES = ["geral", "professor"];
+const LIMITE_GRATIS = 10;                                // questões por dia no plano grátis
+const HOJE = "(now() AT TIME ZONE 'America/Sao_Paulo')::date";
+const PAGO = "(u.plano = 'pago' AND (u.plano_ate IS NULL OR u.plano_ate > now()))";
 const LETRAS = ["A", "B", "C", "D", "E"];
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RE_EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
@@ -127,6 +130,27 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
     next();
   };
 
+  /* ---------- Planos ---------- */
+  async function planoDe(q, id){
+    const [p] = await q(`SELECT ${PAGO} AS pago, u.plano_ate AS ate, (SELECT coalesce(sum(questoes), 0)::int FROM uso WHERE usuario_id = u.id AND dia = ${HOJE}) AS usadas
+      FROM usuarios u WHERE u.id = $1`, [id]);
+    return p.pago ? { tipo:"pago", ate:p.ate } : { tipo:"gratis", limite:LIMITE_GRATIS, usadas:p.usadas };
+  }
+  /* Conta as questões de um simulado, uma vez só. Chamar com a linha do estudante travada (FOR UPDATE), para dois pedidos juntos não passarem do limite. */
+  async function contaUso(q, id, s){
+    const [ja] = await q("SELECT usuario_id, ids FROM uso WHERE simulado_id = $1", [s.id]);
+    if(ja) return exigir(ja.usuario_id === id && JSON.stringify(ja.ids) === JSON.stringify(s.ids), "Simulado inválido.", 409);
+    const p = await planoDe(q, id);
+    if(p.tipo === "gratis" && p.usadas + s.ids.length > LIMITE_GRATIS)
+      throw new Erro(402, `O plano grátis inclui ${LIMITE_GRATIS} questões por dia. Volte amanhã ou conheça o plano pago.`);
+    await q(`INSERT INTO uso (simulado_id, usuario_id, dia, questoes, ids) VALUES ($1, $2, ${HOJE}, $3, $4::jsonb)`, [s.id, id, s.ids.length, JSON.stringify(s.ids)]);
+  }
+  const POR_ASSUNTO = `SELECT r.usuario_id, i->>'assunto' AS assunto, count(*)::int AS total, (count(*) FILTER (WHERE (i->>'ok')::boolean))::int AS ac
+        FROM resultados r CROSS JOIN LATERAL jsonb_array_elements(r.itens) i`;
+  /* No plano grátis vão só os totais por assunto. As respostas e os tempos, base da análise completa, ficam no servidor. */
+  const topicosDe = async id => Object.fromEntries((await consulta(`${POR_ASSUNTO} WHERE r.usuario_id = $1 GROUP BY 1, 2`, [id])).map(x => [x.assunto, { total:x.total, ac:x.ac, er:x.total - x.ac }]));
+  const resumido = ({ itens, seg, ...r }) => r;
+
   /* ---------- Dados da tela ---------- */
   async function dados(u){
     const [cont] = await consulta("SELECT versao, dados FROM conteudo"), conteudo = { versao:cont.versao, dados:cont.dados };
@@ -135,19 +159,19 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
       return { sessao:null, conteudo:{ versao:cont.versao, dados:{ ...(blocos && { blocos }), ...(removidos && { removidos }) } } };
     }
     if(u.papel === "aluno"){
-      const [rs, avisos, [and], [foto]] = await Promise.all([
+      const plano = await planoDe(consulta, u.id), gratis = plano.tipo === "gratis";
+      const [rs, avisos, [and], [foto], topicos] = await Promise.all([
         consulta("SELECT * FROM resultados WHERE usuario_id = $1 ORDER BY data", [u.id]),
         consulta("SELECT id::int, data, lida, titulo, texto, link FROM (SELECT * FROM avisos WHERE usuario_id = $1 ORDER BY id DESC LIMIT 100) a ORDER BY id", [u.id]),
         consulta("SELECT versao, dados FROM andamentos WHERE usuario_id = $1", [u.id]),
-        consulta("SELECT foto FROM usuarios WHERE id = $1", [u.id])]);
-      return { sessao:{ role:"aluno", id:u.id, nome:u.nome, email:u.login, criado:u.criado }, conteudo, resultados:rs.map(paraResultado),
+        consulta("SELECT foto FROM usuarios WHERE id = $1", [u.id]), gratis ? topicosDe(u.id) : null]);
+      return { sessao:{ role:"aluno", id:u.id, nome:u.nome, email:u.login, criado:u.criado }, conteudo, plano, topicos, resultados:rs.map(paraResultado).map(r => gratis ? resumido(r) : r),
         avisos:avisos.map(a => ({ ...a, userId:u.id })), andamento:and || null, foto:foto.foto || "" };
     }
     const [us, porAssunto, [geral], sugestoes, equipe] = await Promise.all([
-      consulta(`SELECT u.id, u.nome, u.login AS email, u.criado, count(r.id)::int AS simulados FROM usuarios u LEFT JOIN resultados r ON r.usuario_id = u.id
+      consulta(`SELECT u.id, u.nome, u.login AS email, u.criado, ${PAGO} AS pago, u.plano_ate AS "planoAte", count(r.id)::int AS simulados FROM usuarios u LEFT JOIN resultados r ON r.usuario_id = u.id
         WHERE u.papel = 'aluno' GROUP BY u.id ORDER BY u.criado`),
-      consulta(`SELECT r.usuario_id, i->>'assunto' AS assunto, count(*)::int AS total, (count(*) FILTER (WHERE (i->>'ok')::boolean))::int AS ac
-        FROM resultados r CROSS JOIN LATERAL jsonb_array_elements(r.itens) i GROUP BY 1, 2`),
+      consulta(`${POR_ASSUNTO} GROUP BY 1, 2`),
       consulta("SELECT count(*)::int AS simulados, coalesce(round(avg(ac::numeric / total) * 100), 0)::int AS media FROM resultados"),
       consulta("SELECT s.id::int, s.data, s.lida, s.tipo, s.texto, u.nome FROM sugestoes s JOIN usuarios u ON u.id = s.usuario_id ORDER BY s.id"),
       u.papel === "geral" ? consulta("SELECT id, nome, login AS usuario, papel AS tipo FROM usuarios WHERE papel <> 'aluno' ORDER BY criado") : []]);
@@ -258,6 +282,14 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
     await transacao(q => gravarSenha(q, u.id, h));
     res.json({});
   });
+  /* Liberação manual. O pagamento, quando existir, muda as mesmas colunas, só com a confirmação do provedor. */
+  api.put("/usuarios/:id/plano", so("geral"), async (req, res) => {
+    const u = await alvo(req), { plano, dias = null } = req.body || {};
+    exigir(u.papel === "aluno", "Só estudantes têm plano.");
+    exigir(["gratis", "pago"].includes(plano) && (dias === null || inteiro(dias, 1, 3660)), "Plano inválido.");
+    await consulta("UPDATE usuarios SET plano = $1, plano_ate = now() + $2::int * interval '1 day' WHERE id = $3", [plano, plano === "pago" ? dias : null, u.id]);
+    res.json({});
+  });
   api.delete("/usuarios/:id", so(...EDITORES), async (req, res) => {
     const u = await alvo(req);
     exigir(u.papel === "aluno" || req.eu.papel === "geral", "Só o administrador geral remove administradores.", 403);
@@ -274,6 +306,7 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
       if((await q("SELECT 1 FROM resultados WHERE id = $1", [s.id])).length) return { conflito:atual || null };   // já foi enviado
       // "base" é a versão que este aparelho conhece: se mudou, ele junta as respostas e tenta de novo
       if(!forca && (atual ? atual.versao : null) !== (base ?? null)) return { conflito:atual || null };
+      await contaUso(q, eu, s);
       const [n] = await q(`INSERT INTO andamentos (usuario_id, dados) VALUES ($1, $2::jsonb)
         ON CONFLICT (usuario_id) DO UPDATE SET dados = excluded.dados, versao = andamentos.versao + 1 RETURNING versao`, [eu, JSON.stringify(s)]);
       return { versao:n.versao };
@@ -292,14 +325,24 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
     const itens = s.ids.map(n => { const q = questao(n, cont), m = s.resp[n] || null; return { n, ano:q.ano, assunto:q.assunto, marcada:m, gab:q.gab, ok:m === q.gab }; });
     const r = await transacao(async q => {
       await q("SELECT 1 FROM usuarios WHERE id = $1 FOR UPDATE", [eu]);
-      const [novo] = await q(`INSERT INTO resultados (id, usuario_id, total, ac, branco, seg, itens) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) ON CONFLICT (id) DO NOTHING RETURNING *`,
+      const [ja] = await q("SELECT * FROM resultados WHERE id = $1", [s.id]);
+      if(ja) return ja.usuario_id === eu ? ja : null;   // reenvio do mesmo simulado
+      await contaUso(q, eu, s);
+      const [novo] = await q(`INSERT INTO resultados (id, usuario_id, total, ac, branco, seg, itens) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING *`,
         [s.id, eu, itens.length, itens.filter(i => i.ok).length, itens.filter(i => !i.marcada).length, s.seg, JSON.stringify(itens)]);
-      if(novo) for(const a of avisos) await q("INSERT INTO avisos (usuario_id, titulo, texto, link) VALUES ($1, $2, $3, $4)", [eu, ...a]);
+      for(const a of avisos) await q("INSERT INTO avisos (usuario_id, titulo, texto, link) VALUES ($1, $2, $3, $4)", [eu, ...a]);
       await q("DELETE FROM andamentos WHERE usuario_id = $1 AND dados->>'id' = $2", [eu, s.id]);
-      return novo || (await q("SELECT * FROM resultados WHERE id = $1 AND usuario_id = $2", [s.id, eu]))[0];
+      return novo;
     });
     exigir(r, "Simulado inválido.", 409);
-    res.status(201).json({ resultado:paraResultado(r) });
+    const plano = await planoDe(consulta, eu);
+    res.status(201).json({ resultado:paraResultado(r), plano, topicos:plano.tipo === "gratis" ? await topicosDe(eu) : null });
+  });
+  /* A correção de cada simulado continua aberta nos dois planos. */
+  api.get("/resultados/:id", so("aluno"), async (req, res) => {
+    exigir(RE_UUID.test(req.params.id), "Resultado inválido.");
+    const [r] = await consulta("SELECT * FROM resultados WHERE id = $1 AND usuario_id = $2", [req.params.id, req.eu.id]);
+    exigir(r, "Resultado não encontrado.", 404); res.json({ resultado:paraResultado(r) });
   });
 
   /* ---------- Perfil, avisos e sugestões ---------- */
@@ -328,7 +371,7 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
   });
   api.get("/exportar", so("geral"), async (req, res) => {
     const [usuarios, resultados, avisos, sugestoes, [conteudo]] = await Promise.all([
-      consulta("SELECT id, papel, nome, login, criado FROM usuarios ORDER BY criado"), consulta("SELECT * FROM resultados ORDER BY data"),
+      consulta("SELECT id, papel, nome, login, criado, plano, plano_ate FROM usuarios ORDER BY criado"), consulta("SELECT * FROM resultados ORDER BY data"),
       consulta("SELECT * FROM avisos ORDER BY id"), consulta("SELECT * FROM sugestoes ORDER BY id"), consulta("SELECT versao, dados FROM conteudo")]);
     const txt = JSON.stringify({ gerado:new Date(), usuarios, resultados, avisos, sugestoes, conteudo }, (k, v) => typeof v === "bigint" ? Number(v) : v, 2);
     res.type("json").send(txt);

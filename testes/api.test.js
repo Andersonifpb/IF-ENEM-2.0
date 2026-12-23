@@ -229,3 +229,49 @@ test("visitante recebe a lista de vídeo-aulas, mas não os ajustes das questõe
   assert.deepEqual(Object.keys(d).sort(), ["conteudo", "sessao"]); assert.equal(d.sessao, null);
   assert.deepEqual(d.conteudo, { versao:c.versao, dados:{ blocos:c.dados.blocos, removidos:c.dados.removidos } });
 });
+
+const lote = (de, n) => ({ id:randomUUID(), tamanho:n, ids:idsQ.slice(de, de + n), resp:{}, idx:0, seg:60 });
+const plano = (quem, id, corpo) => quem.pede("PUT", `/api/usuarios/${id}/plano`, corpo);
+
+test("plano grátis: 10 questões por dia, contadas uma vez, inclusive em simulado abandonado", async () => {
+  const a = await aluno("gratis@exemplo.test"), poe = sim => a.pede("PUT", "/api/andamento", { sim, forca:true }), envia = sim => a.pede("POST", "/api/resultados", { sim });
+  const usadas = async () => (await a.pede("GET", "/api/eu")).j.plano.usadas;
+  assert.equal((await poe(lote(0, 11))).s, 402); assert.equal((await envia(lote(0, 11))).s, 402); assert.equal(await usadas(), 0);
+  const s = lote(0, 6); assert.equal((await poe(s)).s, 200); assert.equal((await poe(s)).s, 200); assert.equal(await usadas(), 6);
+  assert.equal((await poe({ ...s, ids:idsQ.slice(20, 26) })).s, 409);   // mesmo simulado com outras questões
+  assert.equal((await envia({ ...s, ids:idsQ.slice(20, 40) })).s, 409);
+  await a.pede("DELETE", "/api/andamento/" + s.id); assert.equal(await usadas(), 6);
+  assert.equal((await envia(lote(6, 5))).s, 402);
+  const juntos = await Promise.all([envia(lote(6, 4)), envia(lote(10, 4)), envia(lote(14, 4))]);
+  assert.deepEqual(juntos.map(r => r.s).sort(), [201, 402, 402]); assert.equal(await usadas(), 10);
+  await banco.consulta("UPDATE uso SET dia = dia - 1 WHERE usuario_id = $1", [a.id]);   // virou o dia
+  assert.equal((await envia(s)).s, 201); assert.equal(await usadas(), 0);                // começou ontem: já estava contado
+  assert.equal((await poe(lote(0, 10))).s, 200);
+});
+
+test("plano pago: ilimitado, com prazo, e só o administrador geral muda", async () => {
+  const a = await aluno("pago@exemplo.test"), envia = sim => a.pede("POST", "/api/resultados", { sim });
+  monitor = await equipe("monitor");   // um teste anterior trocou a senha dele e encerrou a sessão
+  for(const n of [a, monitor, professor]) assert.equal((await plano(n, a.id, { plano:"pago" })).s, 403);
+  assert.equal((await plano(geral, a.id, { plano:"ouro" })).s, 400); assert.equal((await plano(geral, a.id, { plano:"pago", dias:0 })).s, 400);
+  assert.equal((await plano(geral, geral.id, { plano:"pago" })).s, 400);
+  assert.equal((await plano(geral, a.id, { plano:"pago", dias:30 })).s, 200);
+  assert.equal((await envia(lote(0, 45))).s, 201); assert.equal((await envia(lote(45, 45))).s, 201);
+  const p = (await a.pede("GET", "/api/eu")).j.plano; assert.equal(p.tipo, "pago"); assert.ok(Math.abs(new Date(p.ate) - Date.now() - 30 * 864e5) < 6e5);
+  const aberto = lote(0, 30); assert.equal((await a.pede("PUT", "/api/andamento", { sim:aberto, forca:true })).s, 200);
+  await banco.consulta("UPDATE usuarios SET plano_ate = now() - interval '1 second' WHERE id = $1", [a.id]);
+  assert.equal((await envia(lote(0, 1))).s, 402); assert.equal((await envia(aberto)).s, 201);   // o que já tinha começado pode terminar
+  assert.equal((await geral.pede("GET", "/api/eu")).j.usuarios.find(u => u.id === a.id).pago, false);
+});
+
+test("análise completa: o plano grátis recebe totais, e a correção de cada simulado continua aberta", async () => {
+  const a = await aluno("analise@exemplo.test"), s = lote(0, 5); s.resp = { [s.ids[0]]:"A", [s.ids[1]]:"B" };
+  const r = await a.pede("POST", "/api/resultados", { sim:s }); assert.equal(r.j.resultado.itens.length, 5); assert.equal(r.j.plano.usadas, 5);
+  let eu = (await a.pede("GET", "/api/eu")).j;
+  assert.ok(!("itens" in eu.resultados[0]) && !("seg" in eu.resultados[0]));
+  assert.equal(Object.values(eu.topicos).reduce((t, x) => t + x.total, 0), 5); assert.deepEqual(eu.topicos, r.j.topicos);
+  assert.equal((await a.pede("GET", "/api/resultados/" + s.id)).j.resultado.itens.length, 5);
+  assert.equal((await (await aluno("curioso@exemplo.test")).pede("GET", "/api/resultados/" + s.id)).s, 404);
+  await plano(geral, a.id, { plano:"pago" }); eu = (await a.pede("GET", "/api/eu")).j;
+  assert.equal(eu.resultados[0].itens.length, 5); assert.equal(eu.topicos, null); assert.equal(eu.plano.ate, null);
+});

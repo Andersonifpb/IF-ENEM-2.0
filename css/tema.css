@@ -542,3 +542,11 @@ body.admin .grid.g2{gap:var(--e5)}
   .perfil-foto input,.sug-form{display:none}
   .colunas{break-inside:avoid}
 }
+
+/* planos */
+.plano-linha{margin:var(--e3) 0;font-size:var(--t-sm);color:var(--texto-2)}
+.sim-linha.trava .sim-linha-n,.sim-linha.trava .sim-linha-t b{color:var(--texto-2)}
+.sim-linha.trava .sim-linha-a{background:transparent;color:var(--texto)}
+.sim-linha.trava:hover .sim-linha-n,.sim-linha.trava:hover .sim-linha-t b,.sim-linha.trava:focus-visible .sim-linha-n,.sim-linha.trava:focus-visible .sim-linha-t b{color:var(--tinta)}
+.planos h4{margin:var(--e4) 0 var(--e2)}
+.planos ul{margin:0 0 var(--e3);padding-left:1.2em}

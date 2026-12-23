@@ -101,6 +101,7 @@ salvarDados = function(){ D.conteudo.dados = { versao:BANCO_VERSAO, questoes:soA
 
 /* Sorteio sem repetição (Fisher-Yates) */
 iniciarSimulado = function(n, novo){
+  if(n > restantes()) return semSaldo();
   if(sim && !novo){
     modal(`<h3>Você tem um simulado em andamento</h3><p>${resumoAndamento()} Se começar outro, as respostas dele serão descartadas.</p>
       <div class="row"><button class="btn" type="button" onclick="fechaModal();location.hash='#/simulado'">Continuar o atual</button><button class="btn perigo" type="button" onclick="fechaModal();iniciarSimulado(${n},true)">Começar outro</button></div>`, "sm");
@@ -110,6 +111,7 @@ iniciarSimulado = function(n, novo){
   for(let i = pool.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   const ids = pool.slice(0, Math.min(n, pool.length)).sort((a, b) => a - b);
   sim = { id:novoId(), tamanho:n, ids, resp:{}, idx:0, inicio:Date.now(), base:null, mud:{}, forca:true };
+  if(D.plano.tipo === "gratis") D.plano.usadas += ids.length;   // quem conta de verdade é o servidor
   vSimulado.mapa = undefined; salvaSim(); agendaEnvio(0);
   location.hash = "#/simulado"; render();
 };
@@ -216,7 +218,7 @@ vLogin = function(){
 
 vCadastro = function(){
   return `<div class="auth-pg">
-    ${authArte("Seu primeiro<br>simulado leva<br><span>45 minutos.</span>", "Crie a conta, escolha um simulado de 15, 30 ou 45 questões e veja na hora o que acertou e o que revisar.")}
+    ${authArte("Seu primeiro<br>simulado leva<br><span>30 minutos.</span>", "Crie a conta, faça um simulado grátis de 10 questões por dia e veja na hora o que acertou e o que revisar.")}
     <section class="auth-form" aria-labelledby="auth-t">
       <p class="kicker">Novo estudante</p>
       <h1 id="auth-t" class="auth-titulo">Criar conta</h1>
@@ -258,11 +260,37 @@ montaMenu = function(){
 const resumoAndamento = () => `Questão ${sim.idx + 1} de ${sim.ids.length}, ${Object.keys(sim.resp).length} respondida(s).`;
 const avisoAndamento = () => sim ? `<div class="retomar bloco-lima" role="status"><p><b>Simulado em andamento.</b> ${resumoAndamento()}</p>
       <div class="row"><a class="btn" href="#/simulado">Continuar <span class="seta" aria-hidden="true">→</span></a><button class="btn sec" type="button" onclick="cancelaSim()">Abandonar</button></div></div>` : "";
-const linhasSimulado = () => CONFIG.tamanhosSimulado.map(n => `<button type="button" class="sim-linha" onclick="iniciarSimulado(${n})">
-    <span class="sr-only">Começar simulado de</span><span class="sim-linha-n">${n}</span>
-    <span class="sim-linha-t"><b>${nomeSim(n)}</b><span>${n} questões sorteadas</span></span>
+const linhaSim = (n, acao, txt, trava) => `<button type="button" class="sim-linha${trava ? " trava" : ""}" onclick="${acao}">
+    <span class="sr-only">${trava ? "Indisponível agora: simulado de" : "Começar simulado de"}</span><span class="sim-linha-n">${n}</span>
+    <span class="sim-linha-t"><b>${nomeSim(n)}</b><span>${txt}</span></span>
     <span class="sim-linha-m">${n * 3} min<span class="sr-only"> recomendados</span></span>
-    <span class="sim-linha-a" aria-hidden="true">→</span></button>`).join("");
+    <span class="sim-linha-a" aria-hidden="true">${trava ? "+" : "→"}</span></button>`;
+/* Plano grátis: um simulado com as questões que restam hoje. Os tamanhos maiores aparecem como parte do plano pago. */
+const restantes = () => D.plano.tipo === "pago" ? Infinity : Math.max(0, D.plano.limite - D.plano.usadas);
+const menorSim = () => D.plano.tipo === "pago" ? CONFIG.tamanhosSimulado[0] : restantes() || D.plano.limite;
+function linhasSimulado(){
+  if(D.plano.tipo === "pago") return CONFIG.tamanhosSimulado.map(n => linhaSim(n, `iniciarSimulado(${n})`, `${n} questões sorteadas`)).join("");
+  const n = menorSim();
+  return (restantes() ? linhaSim(n, `iniciarSimulado(${n})`, `${n} ${n === 1 ? "questão sorteada" : "questões sorteadas"} · grátis`) : linhaSim(n, "semSaldo()", "Volta amanhã: você usou as questões de hoje", true))
+    + CONFIG.tamanhosSimulado.map(k => linhaSim(k, "verPlanos()", "Plano pago", true)).join("");
+}
+/* Confere no servidor antes de negar: o dia pode ter virado ou o plano, mudado. */
+async function semSaldo(){
+  try { await atualiza(); render(); } catch(e){ return avisaErro(e); }
+  if(restantes()) toast("Tudo certo: você já pode começar um simulado."); else verPlanos(true);
+}
+function verPlanos(limite){
+  const l = D.plano.limite || 10, pago = D.plano.tipo === "pago";
+  modal(`<h3>${limite ? "Você completou as questões de hoje" : "Planos"}</h3>
+    ${limite ? `<p>O plano grátis inclui ${l} questões por dia. Amanhã tem mais ${l}.</p>` : ""}
+    <h4>Grátis${pago ? "" : ' <span class="tag ok">Seu plano</span>'}</h4>
+    <ul><li>${l} questões por dia</li><li>Correção e gabarito de cada simulado</li><li>Todas as vídeo-aulas</li></ul>
+    <h4>Pago${pago ? ' <span class="tag ok">Seu plano</span>' : ""}</h4>
+    <ul><li>Questões ilimitadas, com simulados de ${CONFIG.tamanhosSimulado.join(", ").replace(/, (\d+)$/, " e $1")}</li><li>Análise completa: evolução, ritmo, resultado por edição e o que melhorar</li><li>Resoluções comentadas (em preparação)</li></ul>
+    ${pago ? (D.plano.ate ? `<p class="small muted">Vale até ${new Date(D.plano.ate).toLocaleDateString("pt-BR")}.</p>` : "") : `<p class="small muted">O pagamento pelo site ainda não está disponível.</p>`}
+    <div class="row"><button class="btn" type="button" onclick="fechaModal()">Entendi</button></div>`, "sm planos");
+}
+const linhaPlano = () => `<p class="plano-linha">${D.plano.tipo === "pago" ? "Plano pago · questões ilimitadas" : `Plano grátis · ${Math.min(D.plano.usadas, D.plano.limite)} de ${D.plano.limite} questões usadas hoje`} <button type="button" class="link-btn" onclick="verPlanos()">Ver planos</button></p>`;
 
 vHome = function(){
   const u = usuarioAtual(); if(!u){ sair(); return ""; }
@@ -285,8 +313,8 @@ vHome = function(){
         <div><b>${ap}<small>%</small></b><span>de acertos</span></div>
         <div><b>${ult.ac}<small>/${ult.total}</small></b><span>no último · <a href="#/resultado/${ult.id}">ver</a></span></div>
         <div class="home-num-link"><a class="btn sec" href="#/desempenho">Desempenho completo <span class="seta" aria-hidden="true">→</span></a></div></div>`
-    : `<div class="primeiro bloco-escuro"><p><b>Você ainda não fez nenhum simulado.</b> Comece pelo de 15 questões: leva cerca de 45 minutos.</p>
-        <button class="btn" type="button" onclick="iniciarSimulado(15)">Começar agora <span class="seta" aria-hidden="true">→</span></button></div>`;
+    : `<div class="primeiro bloco-escuro"><p><b>Você ainda não fez nenhum simulado.</b> Comece pelo de ${menorSim()} questões: leva cerca de ${menorSim() * 3} minutos.</p>
+        <button class="btn" type="button" onclick="iniciarSimulado(${menorSim()})">Começar agora <span class="seta" aria-hidden="true">→</span></button></div>`;
   return `<div class="home">
     <header class="home-hero">
       <p class="kicker">Início · ${dataLonga(agora)}</p>
@@ -296,6 +324,7 @@ vHome = function(){
     <div class="home-main">
       ${avisoAndamento()}
       <section class="secao home-sims" aria-labelledby="h-sim">${secaoT(sec(), "Simulados", "Escolha o tamanho", "h-sim")}
+        ${linhaPlano()}
         <div class="sim-lista">${linhasSimulado()}</div></section>
       ${resumo}
       <section class="secao" aria-labelledby="h-vid">${secaoT(sec(), "Vídeo-aulas", `${totalVid} aulas`, "h-vid")}
@@ -323,7 +352,7 @@ vSimulados = function(){
   ${avisoAndamento()}
   <div class="sim-pg">
     <figure class="sim-fig duotone"><img src="${fotoUrl("simuladao.webp")}" alt="" loading="lazy" decoding="async" onerror="${semFoto}"></figure>
-    <div class="sim-lista grande">${linhasSimulado()}</div>
+    <div><div class="sim-lista grande">${linhasSimulado()}</div>${linhaPlano()}</div>
   </div>
   <section class="secao" aria-labelledby="h-como">${secaoT("01", "Como funciona", `Banco: ${QS.length} questões`, "h-como")}
     <ol class="passos">
@@ -669,6 +698,11 @@ document.addEventListener("keydown", e => {
 vResultado = function(id){
   const u = usuarioAtual(), r = resultados().find(x => x.id === id && u && x.userId === u.id);   // RN16
   if(!r) return `${cab("Resultado", "Resultado")}<div class="msg err">Resultado não encontrado.</div><p><a href="#/simulados">Voltar aos simulados</a></p>`;
+  if(!r.itens){   // plano grátis: a correção vem do servidor quando o estudante abre o resultado
+    api("GET", "/resultados/" + r.id).then(x => { Object.assign(r, x.resultado); if(location.hash === "#/resultado/" + r.id) render(); },
+      e => { avisaErro(e); const c = $("#res-espera"); if(c) c.innerHTML = `Não foi possível abrir a correção. <button type="button" class="link-btn" onclick="render()">Tentar de novo</button>`; });
+    return `${cab("Resultado", "Resultado")}<p class="muted" id="res-espera" role="status">Carregando a correção…</p>`;
+  }
   const tp = {}; r.itens.forEach(i => { const x = tp[i.assunto] ||= { total:0, ac:0, er:0 }; x.total++; i.ok ? x.ac++ : x.er++; });
   const sg = r.er ? sugestoes(tp, 4) : null, errou = r.er - r.branco, ap = pct(r.ac, r.total), seg = r.seg || 0;
   const qd = n => QS.find(z => z.n === n), sec = contador();
@@ -728,6 +762,9 @@ function trocaFoto(inp){
 const hb = (nome, ac, tt) => { const p = pct(ac, tt); return `<div class="hb"><span>${esc(nome)}</span><div class="bar${p < 50 ? " r" : p < 70 ? " a" : ""}"><i style="width:${p}%"></i></div><b>${p}%</b></div>`; };
 function graficosPerfil(u, rs, st, sec){
   if(!rs.length) return `<div class="empty perfil-vazio"><b>Suas estatísticas aparecem aqui.</b> Faça o primeiro simulado para ver evolução, ritmo e o que revisar. <a href="#/simulados">Ir para os simulados</a></div>`;
+  if(D.plano.tipo !== "pago") return `<section class="secao" aria-labelledby="h-evo">${secaoT(sec(), "Análise completa", "Plano pago", "h-evo")}
+    <div class="primeiro bloco-escuro"><p><b>Veja como você está evoluindo.</b> A análise completa mostra a evolução nos simulados, o seu ritmo por questão, o resultado por edição do ENEM e o que melhorar primeiro.</p>
+      <button class="btn" type="button" onclick="verPlanos()">Ver planos <span class="seta" aria-hidden="true">→</span></button></div></section>`;
   const ord = rs.slice().sort((a, b) => String(a.data).localeCompare(String(b.data))), ult = ord.slice(-8), val = r => pct(r.ac, r.total);
   const colunas = `<div class="colunas" role="img" aria-label="Aproveitamento nos últimos ${ult.length} simulados: ${ult.map(val).join("%, ")}%. Meta de 70%.">
       <span class="colunas-meta" style="bottom:70%"><span>meta 70%</span></span>
@@ -764,6 +801,7 @@ vDesempenho = function(){
       <p class="kicker">Perfil${desde ? " · desde " + desde : ""}</p>
       <h1 class="titulo-pg perfil-nome">${esc(u.nome)}</h1>
       <p class="perfil-email">${esc(u.email)}</p>
+      ${linhaPlano()}
       <div class="row noprint"><button class="btn sec pq" type="button" onclick="window.print()">Imprimir relatório</button><button class="btn sec pq" type="button" onclick="trocarSenha()">Trocar senha</button><button class="btn sec pq" type="button" onclick="sair()">Sair da conta</button></div>
     </div>
   </header>
