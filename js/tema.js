@@ -1,6 +1,6 @@
 /* =====================================================================
    tema.js · IF-ENEM 2.0 · camada de apresentação
-   Carregar DEPOIS de app.js, config-admin.js, banco-dados.js e videoaulas.js
+   Carregar DEPOIS de servidor.js, app.js, banco-dados.js e videoaulas.js
    (sem videoaulas.js a biblioteca funciona, só com os vídeos do app.js e do banco-dados.js).
    Redefine as telas mantendo os nomes de função, IDs, rotas e chaves de
    armazenamento do app.js. A lógica de sessão, sorteio, correção,
@@ -88,7 +88,7 @@ const soAjustes = () => QS.map(q => { const b = BANCO.find(x => x.n === q.n), a 
 const _carregarDados = carregarDados;
 carregarDados = function(){
   _carregarDados();
-  const o = Store.get("overrides", {}), ov = ajustesQuestoes(o);
+  const o = D.conteudo.dados, ov = ajustesQuestoes(o);
   QS = BANCO.map(b => {
     const q = { ...b }, a = ov.find(x => x.n === b.n);
     if(a) CAMPOS_EDITAVEIS.forEach(k => { if(a[k] != null) q[k] = a[k]; });
@@ -97,8 +97,7 @@ carregarDados = function(){
   REMOVIDOS = new Set(o.removidos || []);
   juntarVideos();
 };
-const _salvarDados = salvarDados;
-salvarDados = function(){ _salvarDados(); const o = Store.get("overrides", {}); o.versao = BANCO_VERSAO; o.questoes = soAjustes(); o.removidos = [...REMOVIDOS]; Store.set("overrides", o); };
+salvarDados = function(){ D.conteudo.dados = { versao:BANCO_VERSAO, questoes:soAjustes(), blocos:BL, removidos:[...REMOVIDOS] }; return enviaConteudo(); };
 
 /* Sorteio sem repetição (Fisher-Yates) */
 iniciarSimulado = function(n, novo){
@@ -110,37 +109,19 @@ iniciarSimulado = function(n, novo){
   const pool = QS.map(q => q.n);
   for(let i = pool.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   const ids = pool.slice(0, Math.min(n, pool.length)).sort((a, b) => a - b);
-  sim = { tamanho:n, ids, resp:{}, idx:0, inicio:Date.now() };
-  vSimulado.mapa = undefined; salvaSim();
+  sim = { id:novoId(), tamanho:n, ids, resp:{}, idx:0, inicio:Date.now(), base:null, mud:{}, forca:true };
+  vSimulado.mapa = undefined; salvaSim(); agendaEnvio(0);
   location.hash = "#/simulado"; render();
 };
 
 /* ---------- 5. Acesso: login, cadastro e recuperação ---------- */
-fazLogin = async function(e){
-  e.preventDefault();
-  const l = $("#lg").value.trim(), s = $("#ls").value, err = $("#lerr");
-  const erro = m => { err.innerHTML = `<div class="msg err" role="alert">${m}</div>`; return false; };
-  if(vLogin.modo === "admin"){
-    const mestre = ADMIN.hash && l.toLowerCase() === ADMIN.usuario.toLowerCase() && await hashAdmin(s) === ADMIN.hash;
-    const c = mestre ? null : Store.get("admins", []).find(a => a.usuario.toLowerCase() === l.toLowerCase());
-    const filho = c && await hashSal(s, c.sal) === c.hash;
-    if(!mestre && !filho) return erro(ADMIN.hash || Store.get("admins", []).length ? "Usuário ou senha de administrador inválidos." : "A senha do administrador ainda não foi configurada. Abra gerar-hash.html, siga as instruções e recarregue.");
-    sessao = { role:"admin", tipo:mestre ? "geral" : c.tipo, nome:mestre ? ADMIN.usuario : c.nome };
-  } else {
-    const u = usuarios().find(x => x.email === l.toLowerCase());
-    if(!u || u.hash !== await hash(s)) return erro("E-mail ou senha inválidos.");
-    sessao = { role:"aluno", id:u.id };
-  }
-  Store.set("sessao", sessao); ultimaAtividade = Date.now();
-  location.hash = ehAdmin() ? "#/admin/visao" : "#/home"; render(); return false;
-};
 function verSenha(id, b){
   const i = document.getElementById(id), mostrar = i.type === "password";
   i.type = mostrar ? "text" : "password"; b.textContent = mostrar ? "Ocultar" : "Mostrar"; b.setAttribute("aria-pressed", String(mostrar));
 }
 function esqueciSenha(){
   modal(`<h3>Recuperar acesso</h3>
-    <p>O IF-ENEM ainda não tem servidor de e-mail, então a senha é redefinida pela equipe.</p>
+    <p>O IF-ENEM ainda não envia e-mails, então a senha é redefinida pela equipe.</p>
     <ol class="passos-curto"><li>Fale com um administrador da plataforma.</li><li>Ele abre <b>Usuários</b> e usa <b>Nova senha</b> na sua conta.</li><li>Entre com o seu e-mail e a senha nova.</li></ol>
     <div class="row"><button class="btn" type="button" onclick="fechaModal()">Entendi</button></div>`, "sm");
 }
@@ -186,10 +167,8 @@ vCadastro = function(){
       <form onsubmit="return fazCadastro(event)">
         <label class="f" for="cn">Nome completo</label><input id="cn" type="text" required autocomplete="name">
         <label class="f" for="ce">E-mail</label><input id="ce" type="email" required autocomplete="email" inputmode="email">
-        <label class="f" for="cd">Matrícula ou CPF</label><input id="cd" type="text" required autocomplete="off" aria-describedby="cd-a">
-        <p class="ajuda" id="cd-a">Usado só para evitar contas duplicadas.</p>
-        <label class="f" for="cs">Senha</label>${campoSenha("cs", "new-password", 'minlength="6" aria-describedby="cs-a"')}
-        <p class="ajuda" id="cs-a">Mínimo de 6 caracteres.</p>
+        <label class="f" for="cs">Senha</label>${campoSenha("cs", "new-password", 'minlength="8" aria-describedby="cs-a"')}
+        <p class="ajuda" id="cs-a">Mínimo de 8 caracteres.</p>
         <label class="f" for="cs2">Confirmar senha</label>${campoSenha("cs2", "new-password")}
         <div id="cerr" class="form-erro" aria-live="assertive"></div>
         <button class="btn grande largo" type="submit">Criar conta <span class="seta" aria-hidden="true">→</span></button>
@@ -672,7 +651,7 @@ vResultado = function(id){
 function abreQuestao(k){ const d = document.getElementById("rv-" + k); if(!d) return; d.open = true; d.scrollIntoView({ behavior:matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth", block:"start" }); d.querySelector("summary").focus({ preventScroll:true }); }
 
 /* ---------- 11. Perfil (desempenho, foto e sugestões) ---------- */
-function fotoDe(id){ return (Store.get("fotos", {}))[id] || ""; }
+function fotoDe(id){ return sessao && sessao.id === id ? D.foto : ""; }
 function avatarHtml(u, cls = "", decorativo = false){
   const f = fotoDe(u.id);
   return `<span class="avatar ${cls}"${decorativo ? ' aria-hidden="true"' : ""}>${f ? `<img src="${f}" alt="">` : esc(u.nome.trim().charAt(0).toUpperCase())}</span>`;
@@ -684,8 +663,8 @@ function trocaFoto(inp){
   im.onload = () => {
     const s = 192, c = document.createElement("canvas"), m = Math.min(im.width, im.height); c.width = c.height = s;
     c.getContext("2d").drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, s, s);
-    const fotos = Store.get("fotos", {}); fotos[sessao.id] = c.toDataURL("image/jpeg", .85); Store.set("fotos", fotos);
-    URL.revokeObjectURL(url); render(); toast("Foto atualizada.");
+    const foto = c.toDataURL("image/jpeg", .85); URL.revokeObjectURL(url);
+    api("PUT", "/foto", { foto }).then(() => { D.foto = foto; render(); toast("Foto atualizada."); }, avisaErro);
   };
   im.src = url;
 }
@@ -762,8 +741,8 @@ function sugestoesCard(n = "08"){ return `<section class="secao noprint" id="sug
   <button class="btn" type="submit" style="margin-top:16px">Enviar sugestão</button></form></div></section>`; }
 function enviaSugestao(e){
   e.preventDefault(); const u = usuarioAtual(); if(!u) return false;
-  const s = Store.get("sugestoes", []); s.push({ id:uid(), userId:u.id, nome:u.nome, tipo:$("#sg-t").value, texto:$("#sg-x").value.trim(), data:new Date().toISOString(), lida:false });
-  Store.set("sugestoes", s); e.target.reset(); toast("Sugestão enviada. Obrigado!"); return false;
+  api("POST", "/sugestoes", { tipo:$("#sg-t").value, texto:$("#sg-x").value }).then(() => { e.target.reset(); toast("Sugestão enviada. Obrigado!"); }, avisaErro);
+  return false;
 }
 
 /* ---------- 12. Biblioteca de vídeo-aulas ---------- */
@@ -882,16 +861,11 @@ const PERMISSOES = { geral:["visao", "estudantes", "questoes", "videos", "config
 const tipoAdmin = () => ehAdmin() ? (sessao.tipo || "geral") : null;
 const pode = k => !ehAdmin() || PERMISSOES[tipoAdmin()].includes(k);
 const negado = () => `<div class="msg err" role="alert">Seu perfil de acesso não permite abrir esta área.</div>`;
-async function hashSal(senha, sal){
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha), "PBKDF2", false, ["deriveBits"]);
-  const b = await crypto.subtle.deriveBits({ name:"PBKDF2", hash:"SHA-256", salt:new TextEncoder().encode(sal), iterations:200000 }, k, 256);
-  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
-}
 function menuAdmin(){
   const t = tipoAdmin(), h = location.hash;
   $("#menu").innerHTML = NAV_ADMIN.filter(([k]) => PERMISSOES[t].includes(k)).map(([k, rot, ic]) => { const on = h.startsWith("#/admin/" + k);
     return `<a class="${on ? "on" : ""}" href="#/admin/${k}"${on ? ' aria-current="page"' : ""}>${ico(ic)}<span class="rot">${rot}</span></a>`; }).join("");
-  $("#user-chip").innerHTML = `<span class="quem"><small>${esc(TIPOS_ADMIN_CURTO[t])}</small><b>${esc(sessao.nome || ADMIN.usuario)}</b></span><button class="sair" type="button" onclick="sair()" aria-label="Sair">${ico("sair")}<span>Sair</span></button>`;
+  $("#user-chip").innerHTML = `<span class="quem"><small>${esc(TIPOS_ADMIN_CURTO[t])}</small><b>${esc(sessao.nome)}</b></span><button class="sair" type="button" onclick="sair()" aria-label="Sair">${ico("sair")}<span>Sair</span></button>`;
 }
 /* troca o primeiro <h1> das telas do app.js pelo cabeçalho editorial */
 const comCab = (html, kicker, titulo) => html.replace(/<h1>(.*?)<\/h1>/, (m, t) => cab(titulo || t, kicker));
@@ -904,12 +878,12 @@ function removerVideo(bi, vi){
   const x = BL[bi].videos.splice(vi, 1)[0]; if(x) REMOVIDOS.add(x.url);
   salvarDados(); render();
 }
-function restaurarVideos(){ REMOVIDOS.clear(); salvarDados(); render(); toast("Vídeos do catálogo restaurados."); }
+function restaurarVideos(){ REMOVIDOS.clear(); salvarDados().then(ok => { if(ok) toast("Vídeos do catálogo restaurados."); }); render(); }
 function conferirVideos(){ INDISP.clear(); try { localStorage.removeItem(CHAVE_INDISP); } catch(e){} render(); toast("As miniaturas serão conferidas de novo."); }
 const notaCatalogo = () => {
   const nCat = Object.values(CATALOGO).reduce((s, c) => s + (c.videos || []).length, 0);
   return `<p class="muted small">${nCat ? `${nCat} vídeos vêm do catálogo <code>js/videoaulas.js</code> (${esc(FONTE_OBMEP)}), na ordem de estudo. ` : ""}Os vídeos que você acrescentar aqui aparecem depois dos do catálogo.</p>
-    ${REMOVIDOS.size ? `<p class="msg">${REMOVIDOS.size} ${REMOVIDOS.size === 1 ? "vídeo do catálogo foi removido" : "vídeos do catálogo foram removidos"} neste navegador. <button class="btn sec pq" type="button" onclick="restaurarVideos()">Restaurar</button></p>` : ""}
+    ${REMOVIDOS.size ? `<p class="msg">${REMOVIDOS.size} ${REMOVIDOS.size === 1 ? "vídeo do catálogo foi removido" : "vídeos do catálogo foram removidos"} do site. <button class="btn sec pq" type="button" onclick="restaurarVideos()">Restaurar</button></p>` : ""}
     ${INDISP.size ? `<p class="msg warn">${INDISP.size} ${INDISP.size === 1 ? "vídeo parece" : "vídeos parecem"} não existir mais no YouTube (miniatura padrão) e ${INDISP.size === 1 ? "está escondido" : "estão escondidos"} dos estudantes neste navegador. Confira o link e remova ou substitua. <button class="btn sec pq" type="button" onclick="conferirVideos()">Conferir de novo</button></p>` : ""}`;
 };
 aVideos = (...a) => !pode("videos") ? negado() : [...INDISP].reduce((h, id) => h.split(`href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">abrir ↗</a>`)
@@ -922,10 +896,8 @@ aVideos = (...a) => !pode("videos") ? negado() : [...INDISP].reduce((h, id) => h
   .replace('placeholder="Ícone (emoji)"', 'placeholder="Ícone (opcional)" aria-label="Ícone (opcional)"')
   .replace('placeholder="Nome do conteúdo (ex.: Logaritmos)"', 'placeholder="Nome do conteúdo (ex.: Logaritmos)" aria-label="Nome do conteúdo"');
 aConfig = (...a) => !pode("config") ? negado() : comCab(_aConfig(...a), kAdmin())
-  .replace(/<div class="card"><h2>Alterar senha do administrador<\/h2>[\s\S]*?<\/form><\/div>/,
-    `<div class="card"><h2>Senha do administrador</h2><p class="muted small">A senha do administrador principal fica guardada como hash no arquivo <code>js/config-admin.js</code>. Para trocar, abra <a href="gerar-hash.html" target="_blank" rel="noopener">gerar-hash.html</a>, gere o hash da senha nova e substitua o valor no arquivo. Administradores adicionais são criados e removidos em Usuários.</p></div>`)
   .replace(/Gera o trecho para colar nas constantes[\s\S]*?permanentes no arquivo\./,
-    "Gera o código dos blocos de vídeo-aulas (<code>BLOCOS_PADRAO</code>, em <code>js/app.js</code>) para tornar permanentes as aulas cadastradas aqui. Gabaritos, assuntos e dificuldades das questões ficam salvos neste navegador e entram no backup (Exportar).");
+    "Gera o código dos blocos de vídeo-aulas (<code>BLOCOS_PADRAO</code>, em <code>js/app.js</code>) para tornar permanentes as aulas cadastradas aqui. Gabaritos, assuntos e dificuldades das questões ficam salvos no servidor e entram no backup (Exportar).");
 /* O roteador chama as telas do admin com (página, id): aEstudantes("estudantes", id).
    O app.js original usava o 1º argumento como id, então "Ver" nunca abria os detalhes; aqui passa o id certo. */
 aEstudantes = function(_pagina, sel){
@@ -961,39 +933,27 @@ function formNovoUsuario(){ return `<section class="card forte" aria-labelledby=
   <div><label class="f" for="nu-t">Tipo</label><select id="nu-t"><option value="aluno">Estudante</option>${tipoAdmin() === "geral" ? Object.entries(TIPOS_ADMIN).map(([k, v]) => `<option value="${k}">${v}</option>`).join("") : ""}</select></div>
   <div><label class="f" for="nu-n">Nome completo</label><input id="nu-n" required autocomplete="off"></div>
   <div><label class="f" for="nu-i">E-mail (estudante) ou usuário (administrador)</label><input id="nu-i" required autocomplete="off"></div>
-  <div><label class="f" for="nu-d">Documento do estudante (matrícula ou CPF)</label><input id="nu-d" autocomplete="off"></div>
   <div><label class="f" for="nu-s">Senha (mínimo 8 caracteres)</label><input id="nu-s" type="password" minlength="8" required autocomplete="new-password"></div></div>
   <button class="btn" type="submit" style="margin-top:16px">Cadastrar</button></form></section>`; }
-async function novoUsuario(e){
+function novoUsuario(e){
   e.preventDefault();
-  const t = $("#nu-t").value, nome = $("#nu-n").value.trim(), id = $("#nu-i").value.trim(), s = $("#nu-s").value, doc = $("#nu-d").value.trim();
-  if(t !== "aluno"){
-    if(tipoAdmin() !== "geral") return toast("Só o administrador geral cria administradores."), false;
-    const as = Store.get("admins", []);
-    if(as.some(a => a.usuario.toLowerCase() === id.toLowerCase()) || id.toLowerCase() === ADMIN.usuario.toLowerCase()) return toast("Esse usuário já existe."), false;
-    const sal = "ifenem-" + uid(); as.push({ id:uid(), usuario:id, nome, tipo:t, sal, hash:await hashSal(s, sal), criado:new Date().toISOString() }); Store.set("admins", as);
-  } else {
-    const email = id.toLowerCase(), us = usuarios();
-    if(!doc) return toast("Informe o documento do estudante."), false;
-    if(us.some(u => u.email === email || u.doc === doc)) return toast("Já existe uma conta com este e-mail ou documento."), false;
-    us.push({ id:uid(), nome, email, doc, hash:await hash(s), criado:new Date().toISOString() }); Store.set("usuarios", us);
-  }
-  toast("Usuário cadastrado."); render(); return false;
+  api("POST", "/usuarios", { tipo:$("#nu-t").value, nome:$("#nu-n").value, login:$("#nu-i").value, senha:$("#nu-s").value })
+    .then(atualiza).then(() => { render(); toast("Usuário cadastrado."); }, avisaErro);
+  return false;
 }
 function listaAdmins(){
   return `<section class="card" aria-labelledby="h-adm"><h2 id="h-adm">Administradores</h2><div class="tw"><table><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>
-  <tr><td>${esc(ADMIN.usuario)}</td><td>${esc(ADMIN.usuario)}</td><td>${TIPOS_ADMIN.geral} (principal)</td><td></td></tr>
-  ${Store.get("admins", []).map(a => `<tr><td>${esc(a.nome)}</td><td>${esc(a.usuario)}</td><td>${TIPOS_ADMIN[a.tipo]}</td><td><button class="btn sec pq" type="button" onclick="removeAdmin('${a.id}')">Remover</button></td></tr>`).join("")}</tbody></table></div></section>`;
+  ${D.admins.map(a => `<tr><td>${esc(a.nome)}</td><td>${esc(a.usuario)}</td><td>${TIPOS_ADMIN[a.tipo]}</td><td>${a.id === sessao.id ? "Você" : `<button class="btn sec pq" type="button" onclick="removeAdmin('${a.id}')">Remover</button>`}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
-function removeAdmin(id){ if(!confirm("Remover este administrador?")) return; Store.set("admins", Store.get("admins", []).filter(a => a.id !== id)); render(); }
+function removeAdmin(id){ if(!confirm("Remover este administrador?")) return; api("DELETE", "/usuarios/" + id).then(atualiza).then(render, avisaErro); }
 function sugestoesAdmin(){
-  const s = Store.get("sugestoes", []).slice().reverse(), novas = s.filter(x => !x.lida).length;
+  const s = D.sugestoes.slice().reverse(), novas = s.filter(x => !x.lida).length;
   return `<section class="card" aria-labelledby="h-sga"><h2 id="h-sga">Sugestões dos alunos ${novas ? `<span class="pill y">${novas} nova(s)</span>` : ""}</h2>
   ${s.length ? s.slice(0, 15).map(x => `<div class="sug${x.lida ? " lida" : ""}"><p class="sug-cab"><b>${esc(x.tipo)}</b> <span class="mono muted">${esc(x.nome)} · ${fmtData(x.data)}</span></p><p>${esc(x.texto)}</p>
-    <div class="row"><button class="btn sec pq" type="button" onclick="sugLida('${x.id}')">${x.lida ? "Marcar como nova" : "Marcar como lida"}</button> <button class="btn sec pq" type="button" onclick="sugExcluir('${x.id}')">Excluir</button></div></div>`).join("") : `<p class="muted">Nenhuma sugestão ainda.</p>`}</section>`;
+    ${tipoAdmin() === "monitor" ? "" : `<div class="row"><button class="btn sec pq" type="button" onclick="sugLida(${x.id},${!x.lida})">${x.lida ? "Marcar como nova" : "Marcar como lida"}</button> <button class="btn sec pq" type="button" onclick="sugExcluir(${x.id})">Excluir</button></div>`}</div>`).join("") : `<p class="muted">Nenhuma sugestão ainda.</p>`}</section>`;
 }
-function sugLida(id){ Store.set("sugestoes", Store.get("sugestoes", []).map(x => x.id === id ? { ...x, lida:!x.lida } : x)); render(); }
-function sugExcluir(id){ Store.set("sugestoes", Store.get("sugestoes", []).filter(x => x.id !== id)); render(); }
+function sugLida(id, lida){ api("PUT", "/sugestoes/" + id, { lida }).then(atualiza).then(render, avisaErro); }
+function sugExcluir(id){ api("DELETE", "/sugestoes/" + id).then(atualiza).then(render, avisaErro); }
 
 /* ---------- 15. Tema claro/escuro (preferência salva em ifenem_tema) ---------- */
 const ICO = { escuro:ico("sol"), claro:ico("lua") };
@@ -1069,5 +1029,4 @@ new MutationObserver(ms => { limpaEmojis(); if(ms.some(m => m.target === appEl))
 /* ---------- 20. Diagnóstico: avisa no console qual arquivo de questão não foi encontrado ---------- */
 document.addEventListener("error", e => { const i = e.target; if(i && i.tagName === "IMG" && /imgquestoes/.test(i.src)) console.warn("Imagem de questão não encontrada:", decodeURI(i.src)); }, true);
 
-CHAVES.push("fotos", "sugestoes", "admins");
-render();   // redesenha a tela atual com a camada 2.0
+iniciar();   // busca os dados no servidor e desenha a primeira tela

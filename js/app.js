@@ -12,10 +12,7 @@ const CONFIG = {
   padraoNome: "questão-{n}-{ano}.PNG",
 
   tamanhosSimulado: [15, 30, 45],   // tipos de simulado
-  sessaoMinutos: 15,                // RNF06 – logout por inatividade
-
-  /* Login inicial do administrador (pode ser trocado em Admin → Configurações). */
-  admin: { usuario: "Anderson" }
+  sessaoMinutos: 15                 // RNF06 – logout por inatividade
 };
 
 /* ---------------------------------------------------------------------
@@ -110,28 +107,22 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 const fmtData = iso => new Date(iso).toLocaleString("pt-BR", {dateStyle:"short", timeStyle:"short"});
 const LETRAS = ["A","B","C","D","E"];
 
-/* ---------- Armazenamento (localStorage com fallback em memória) ---------- */
+/* ---------- Armazenamento no navegador (localStorage com fallback em memória): só o simulado em andamento ---------- */
 const mem = {};
 const Store = {
   get(k, def){ try{ const v = localStorage.getItem("ifenem:"+k); return v ? JSON.parse(v) : def; }catch(e){ return k in mem ? mem[k] : def; } },
   set(k, v){ try{ localStorage.setItem("ifenem:"+k, JSON.stringify(v)); }catch(e){ mem[k] = v; } }
 };
-async function hash(txt){
-  try{
-    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ifenem|" + txt));
-    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,"0")).join("");
-  }catch(e){ let h = 5381; for(const c of "ifenem|"+txt) h = ((h<<5)+h) ^ c.charCodeAt(0); return "f"+(h>>>0).toString(16); }
-}
 
 /* ---------- Dados (com ajustes feitos pelo admin) ---------- */
 let QS = [], BL = [];
 function carregarDados(){
-  const ov = Store.get("overrides", {});
+  const ov = D.conteudo.dados;
   const mapOv = {}; (ov.questoes || []).forEach(q => mapOv[q.n] = q);
   QS = QUESTOES_PADRAO.map((a, i) => ({ n:i+136, ano:a[0], gab:a[1], assunto:a[2], ...(mapOv[i+136] || {}) }));
-  BL = ov.blocos || JSON.parse(JSON.stringify(BLOCOS_PADRAO));
+  BL = JSON.parse(JSON.stringify(ov.blocos || BLOCOS_PADRAO));
 }
-function salvarDados(){ Store.set("overrides", { questoes: QS, blocos: BL }); }
+function salvarDados(){ D.conteudo.dados = { questoes: QS, blocos: BL, removidos: [] }; return enviaConteudo(); }
 /* Nome do arquivo da questão: vem do banco (banco-dados.js). Se o objeto não trouxer o nome (ex.: itens de um resultado salvo),
    procura a questão no banco pelo número interno; só em último caso monta pelo padrão. */
 const nomeArq = q => q.arq || (QS.find(x => x.n === q.n) || {}).arq || CONFIG.padraoNome.replace("{n}", q.num || q.n).replace("{ano}", q.ano);
@@ -145,7 +136,7 @@ function ytId(url){
 }
 
 /* ---------- Sessão / inatividade (RNF06) ---------- */
-let sessao = Store.get("sessao", null);
+let sessao = null; // vem do servidor: { role:"aluno", id, nome, email } ou { role:"admin", id, nome, tipo }
 let ultimaAtividade = Date.now();
 let sim = null; // simulado em andamento (cópia salva em "andamento", por estudante)
 ["click","keydown","touchstart","mousemove"].forEach(ev => document.addEventListener(ev, () => ultimaAtividade = Date.now(), {passive:true}));
@@ -154,49 +145,57 @@ setInterval(() => {
     sair(`Sessão encerrada após ${CONFIG.sessaoMinutos} minutos de inatividade.` + (sim ? " Seu simulado foi salvo: entre de novo para continuar de onde parou." : ""), true);
   }
 }, 5000);
-function sair(aviso, inativo){
-  salvaSim(inativo ? ultimaAtividade + CONFIG.sessaoMinutos * 60000 : Date.now()); // computador suspenso não conta como tempo de prova
+/* soAqui: a sessão já não vale no servidor, então não há o que encerrar lá */
+function sair(aviso, inativo, soAqui){
+  const id = sessao && sessao.id, ate = inativo ? ultimaAtividade + CONFIG.sessaoMinutos * 60000 : Date.now(); // computador suspenso não conta como tempo de prova
+  salvaSim(ate);
+  if(id && !soAqui){
+    const envio = sim ? enviaSim(ate) : null;
+    saindo = Promise.resolve(envio).then(() => encerra(id)).catch(() => {}).finally(() => { saindo = null; });
+  }
   if(typeof fecharLupa === "function") fecharLupa();
-  sessao = null; sim = null; Store.set("sessao", null);
+  sessao = null; sim = null; D = semDados();
   fechaModal(); sessionStorage.setItem("aviso", aviso || "");
   if(location.hash === "#/login") render(); else location.hash = "#/login"; // desenha uma vez só: o aviso é apagado ao ser mostrado
 }
-const usuarios = () => Store.get("usuarios", []);
-const resultados = () => Store.get("resultados", []);
-const notifs = () => Store.get("notifs", []);
-const usuarioAtual = () => sessao && sessao.role === "aluno" ? usuarios().find(u => u.id === sessao.id) : null;
+const resultados = () => D.resultados;
+const notifs = () => D.avisos;
+const usuarioAtual = () => sessao && sessao.role === "aluno" ? sessao : null;
 const ehAdmin = () => sessao && sessao.role === "admin";
 
-/* ---------- Simulado em andamento: salvo a cada resposta e a cada 5 s ----------
-   "andamento" = { idDoEstudante: { tamanho, ids, resp, idx, seg } }. "seg" é o tempo de prova já usado:
+/* ---------- Simulado em andamento: salvo no navegador a cada resposta e a cada 5 s, e enviado ao servidor (servidor.js) ----------
+   "andamento" = { idDoEstudante: { id, tamanho, ids, resp, idx, seg, base, mud, forca } }. "seg" é o tempo de prova já usado:
    com a página fechada ou a sessão encerrada, o cronômetro fica parado. */
-function salvaSim(ate = Date.now()){
+const dadosSim = (ate = Date.now()) => ({ id:sim.id, tamanho:sim.tamanho, ids:sim.ids, resp:{ ...sim.resp }, idx:sim.idx,
+  seg:Math.max(0, Math.round((Math.min(ate, Date.now()) - sim.inicio) / 1000)) });
+function salvaSim(ate){
   const u = usuarioAtual(); if(!sim || !u) return;
-  const seg = Math.max(0, Math.round((Math.min(ate, Date.now()) - sim.inicio) / 1000));
-  Store.set("andamento", { ...Store.get("andamento", {}), [u.id]: { tamanho:sim.tamanho, ids:sim.ids, resp:sim.resp, idx:sim.idx, seg } });
+  Store.set("andamento", { ...Store.get("andamento", {}), [u.id]: { ...dadosSim(ate), base:sim.base, mud:sim.mud, forca:sim.forca } });
 }
 function apagaSim(id){ const a = { ...Store.get("andamento", {}) }; delete a[id]; Store.set("andamento", a); }
 function restauraSim(){
   const u = usuarioAtual(), a = u && (Store.get("andamento", null) || {})[u.id];
-  if(!a || !Array.isArray(a.ids)) return null;
+  if(!a || !a.id || !Array.isArray(a.ids)) return null;
   const ids = a.ids.filter(id => QS.some(q => q.n === id)); // questão retirada do banco sai do simulado
   if(!ids.length) return null;
   const resp = {}; ids.forEach(id => { if(LETRAS.includes((a.resp || {})[id])) resp[id] = a.resp[id]; });
-  return { tamanho:a.tamanho, ids, resp, idx:Math.max(0, Math.min(ids.length - 1, a.idx || 0)), inicio:Date.now() - (a.seg || 0) * 1000 };
+  return { id:a.id, tamanho:a.tamanho, ids, resp, idx:Math.max(0, Math.min(ids.length - 1, a.idx || 0)), inicio:Date.now() - (a.seg || 0) * 1000,
+    base:a.base, mud:a.mud || {}, forca:!!a.forca };
 }
 const simSalvo = () => { try{ return !!JSON.parse(localStorage.getItem("ifenem:andamento"))[sessao.id]; }catch(e){ return false; } };
 setInterval(() => { if(!document.hidden) salvaSim(); }, 5000);
-document.addEventListener("visibilitychange", () => { if(document.hidden) salvaSim(); });
+document.addEventListener("visibilitychange", () => { if(document.hidden && sim){ salvaSim(); enviaSim(); } });
 window.addEventListener("pagehide", () => salvaSim());
 /* Mesma conta em duas abas: as respostas marcadas em uma valem na outra, para que nenhuma salve uma cópia antiga por cima */
 window.addEventListener("storage", e => {
   if(e.key !== "ifenem:andamento" || !sim) return;
   const novo = restauraSim(), igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if(novo && igual(novo.ids, sim.ids)){
-    if(igual(novo.resp, sim.resp)) return;   // só o tempo mudou
+    if(igual(novo.resp, sim.resp)){ sim.base = novo.base; sim.mud = novo.mud; sim.forca = novo.forca; return; }   // só o tempo mudou
     novo.idx = sim.idx;                      // cada aba fica na sua questão
   } else { if(typeof fecharLupa === "function") fecharLupa(); fechaModal(); }
   sim = novo; render();
+  if(!sim) atualiza().then(render, () => {});   // enviado na outra aba: busca o resultado
 });
 
 /* ---------- UI helpers ---------- */
@@ -209,6 +208,7 @@ const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 
 /* ---------- Estatísticas ---------- */
 function statsAluno(uidv){
+  if(ehAdmin()) return D.stats[uidv] || { simulados:0, resp:0, ac:0, er:0, topicos:{} };   // a equipe recebe os totais já somados
   const rs = resultados().filter(r => r.userId === uidv);
   const t = { simulados: rs.length, resp: 0, ac: 0, er: 0, topicos: {} };
   rs.forEach(r => r.itens.forEach(i => {
@@ -268,6 +268,7 @@ function montaMenu(){
 
 /* ---------- Roteador ---------- */
 function render(){
+  if(!pronto) return;   // ainda buscando os dados no servidor
   carregarDados();
   if(!sim) sim = restauraSim();
   let h = location.hash.replace(/^#/, "") || "/";
@@ -284,7 +285,10 @@ function render(){
   window.scrollTo(0, 0);
   if(R === vNotificacoes) marcarLidas();
 }
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", async () => {
+  if(ehAdmin() && /^#\/admin\/(visao|estudantes)/.test(location.hash) && Date.now() - recebe.em > 15000) await atualiza().catch(avisaErro); // números novos
+  render();
+});
 window.addEventListener("beforeunload", e => { salvaSim(); if(sim && !simSalvo()){ e.preventDefault(); e.returnValue = ""; } }); // só avisa se não deu para salvar
 
 /* =====================================================================
@@ -310,21 +314,19 @@ function vLogin(){
     ${modo==='aluno' ? `<p class="small" style="text-align:center">Ainda não tem conta? <a href="#/cadastro">Cadastre-se</a></p>` : ""}
   </div>`;
 }
-async function fazLogin(e){
+async function acesso(rota, corpo, erro, botao){
+  botao.disabled = true;
+  try {
+    if(saindo) await saindo;   // a saída anterior precisa terminar antes, para não derrubar a sessão nova
+    recebe(await api("POST", rota, corpo, "")); ultimaAtividade = Date.now(); Store.set("sair", null);
+    location.hash = ehAdmin() ? "#/admin/visao" : "#/home"; render(); return true;
+  } catch(e){ erro(esc(e.message)); botao.disabled = false; return false; }
+}
+function fazLogin(e){
   e.preventDefault();
-  const l = $("#lg").value.trim(), s = $("#ls").value, err = $("#lerr");
-  if(vLogin.modo === "admin"){
-    const adm = Store.get("admin", null);
-    const ok = l === CONFIG.admin.usuario && (adm ? (await hash(s)) === adm.hash : s === CONFIG.admin.senha);
-    if(!ok){ err.innerHTML = `<div class="msg err">Usuário ou senha de administrador inválidos.</div>`; return false; }
-    sessao = { role:"admin" };
-  } else {
-    const u = usuarios().find(x => x.email === l.toLowerCase());
-    if(!u || u.hash !== await hash(s)){ err.innerHTML = `<div class="msg err">E-mail ou senha inválidos.</div>`; return false; }
-    sessao = { role:"aluno", id:u.id };
-  }
-  Store.set("sessao", sessao); ultimaAtividade = Date.now();
-  location.hash = ehAdmin() ? "#/admin/visao" : "#/home"; render(); return false;
+  const erro = m => { $("#lerr").innerHTML = `<div class="msg err" role="alert">${m}</div>`; };
+  acesso("/entrar", { login:$("#lg").value, senha:$("#ls").value, equipe:vLogin.modo === "admin" }, erro, e.target.querySelector("[type=submit]"));
+  return false;
 }
 function vCadastro(){
   return `<div class="card auth">
@@ -332,8 +334,7 @@ function vCadastro(){
     <form onsubmit="return fazCadastro(event)">
       <label class="f" for="cn">Nome completo *</label><input id="cn" type="text" required>
       <label class="f" for="ce">E-mail *</label><input id="ce" type="email" required>
-      <label class="f" for="cd">Matrícula ou CPF *</label><input id="cd" type="text" required>
-      <label class="f" for="cs">Senha * (mín. 6 caracteres)</label><input id="cs" type="password" minlength="6" required autocomplete="new-password">
+      <label class="f" for="cs">Senha * (mín. 8 caracteres)</label><input id="cs" type="password" minlength="8" required autocomplete="new-password">
       <label class="f" for="cs2">Confirmar senha *</label><input id="cs2" type="password" required autocomplete="new-password">
       <div id="cerr"></div>
       <button class="btn" style="width:100%;margin-top:16px">Cadastrar</button>
@@ -341,19 +342,15 @@ function vCadastro(){
     <p class="small" style="text-align:center">Já tem conta? <a href="#/login">Entrar</a></p>
   </div>`;
 }
-async function fazCadastro(e){
+function fazCadastro(e){
   e.preventDefault();
-  const nome = $("#cn").value.trim(), email = $("#ce").value.trim().toLowerCase(), doc = $("#cd").value.replace(/[\s.\-\/]/g,"").toLowerCase(), s = $("#cs").value, err = $("#cerr");
-  const erro = m => { err.innerHTML = `<div class="msg err">${m}</div>`; return false; };
-  if(!nome || !email || !doc || !s) return erro("Preencha todos os campos obrigatórios.");          // RN02
-  if(s.length < 6) return erro("A senha deve ter ao menos 6 caracteres.");
-  if(s !== $("#cs2").value) return erro("As senhas não conferem.");
-  const us = usuarios();
-  if(us.some(u => u.email === email || u.doc === doc)) return erro("Já existe uma conta com este e-mail ou documento."); // RN01
-  const u = { id:uid(), nome, email, doc, hash:await hash(s), criado:new Date().toISOString() };
-  us.push(u); Store.set("usuarios", us);
-  sessao = { role:"aluno", id:u.id }; Store.set("sessao", sessao); ultimaAtividade = Date.now();
-  location.hash = "#/home"; render(); toast("Conta criada com sucesso!"); return false;
+  const nome = $("#cn").value.trim(), email = $("#ce").value.trim(), senha = $("#cs").value;
+  const erro = m => { $("#cerr").innerHTML = `<div class="msg err" role="alert">${m}</div>`; return false; };
+  if(!nome || !email || !senha) return erro("Preencha todos os campos obrigatórios.");          // RN02
+  if(senha.length < 8) return erro("A senha deve ter ao menos 8 caracteres.");
+  if(senha !== $("#cs2").value) return erro("As senhas não conferem.");
+  acesso("/cadastro", { nome, email, senha }, erro, e.target.querySelector("[type=submit]")).then(ok => { if(ok) toast("Conta criada com sucesso!"); });
+  return false;
 }
 
 function vHome(){
@@ -391,7 +388,7 @@ function vSimulados(){
 function iniciarSimulado(n){
   let pool = QS.map(q => q.n);
   if(n < pool.length) pool = pool.sort(() => Math.random() - .5).slice(0, n).sort((a,b) => a-b); // sorteio sem repetir
-  sim = { tamanho:n, ids:pool, resp:{}, idx:0, inicio:Date.now() };
+  sim = { id:novoId(), tamanho:n, ids:pool, resp:{}, idx:0, inicio:Date.now(), base:null, mud:{}, forca:true };
   location.hash = "#/simulado"; render();
 }
 function vSimulado(){
@@ -419,11 +416,11 @@ function vSimulado(){
       <button class="btn sec pq" style="width:100%;margin-top:8px" onclick="cancelaSim()">Abandonar</button>
     </aside></div>`;
 }
-function marcar(L){ const id = sim.ids[sim.idx]; if(L) sim.resp[id] = L; else delete sim.resp[id]; salvaSim(); render(); }
+function marcar(L){ const id = sim.ids[sim.idx]; if(L) sim.resp[id] = L; else delete sim.resp[id]; sim.mud[id] = 1; salvaSim(); agendaEnvio(); render(); }
 function navSim(i){ sim.idx = Math.max(0, Math.min(sim.ids.length-1, i)); salvaSim(); render(); }
 function cancelaSim(){ modal(`<h3>Abandonar simulado?</h3><p>As respostas serão descartadas e nada será registrado.</p>
   <div class="row"><button class="btn perigo" onclick="abandonaSim()">Abandonar</button><button class="btn sec" onclick="fechaModal()">Continuar</button></div>`, "sm"); }
-function abandonaSim(){ apagaSim(sessao.id); sim = null; fechaModal(); if(location.hash === "#/simulados") render(); else location.hash = "#/simulados"; }
+function abandonaSim(){ const id = sim.id; Promise.resolve(enviando).then(() => api("DELETE", "/andamento/" + id)).catch(avisaErro); apagaSim(sessao.id); sim = null; fechaModal(); if(location.hash === "#/simulados") render(); else location.hash = "#/simulados"; }
 function confirmaFim(){
   const falta = sim.ids.length - Object.keys(sim.resp).length;
   modal(`<h3>Enviar respostas?</h3>
@@ -431,25 +428,30 @@ function confirmaFim(){
     <p class="small muted">Após o envio, o resultado fica registrado e não poderá ser alterado.</p>
     <div class="row"><button class="btn" onclick="finalizaSim()">Confirmar envio</button><button class="btn sec" onclick="fechaModal()">Voltar</button></div>`, "sm");
 }
-function finalizaSim(){ // RN06, RN07, RN08, RN09
-  const u = usuarioAtual(); if(!u || !sim) return;
-  const itens = sim.ids.map(id => { const q = QS.find(x => x.n === id), m = sim.resp[id] || null;
-    return { n:q.n, ano:q.ano, assunto:q.assunto, marcada:m, gab:q.gab, ok:m === q.gab }; });
-  const ac = itens.filter(i => i.ok).length;
-  const r = { id:uid(), userId:u.id, data:new Date().toISOString(), total:itens.length, ac, er:itens.length-ac,
-              branco:itens.filter(i => !i.marcada).length, seg:Math.round((Date.now()-sim.inicio)/1000), itens };
-  const rs = resultados(); rs.push(r); Store.set("resultados", rs);
-  // RN13: notificações só quando há erros
-  if(r.er > 0){
-    const dif = topicosDificeis(statsAluno(u.id).topicos).slice(0,3), ns = notifs();
-    ns.push({ id:uid(), userId:u.id, data:r.data, lida:false, titulo:`Resultado: ${ac}/${r.total} acertos`,
-      texto:`Você concluiu o simulado de ${r.total} questões. Maior dificuldade: ${dif.map(d => nomeAssunto(d.id)).join(", ")}.`, link:`#/resultado/${r.id}` });
-    if(sugestoes(statsAluno(u.id).topicos).lista.length && !sugestoes(statsAluno(u.id).topicos).geral)
-      ns.push({ id:uid(), userId:u.id, data:r.data, lida:false, titulo:"Vídeo-aulas sugeridas para você",
-        texto:"Selecionamos vídeo-aulas sobre os assuntos em que você mais errou.", link:"#/videos" });
-    Store.set("notifs", ns);
+async function finalizaSim(){ // RN06, RN07, RN08, RN09
+  const u = usuarioAtual(), botao = $("#modal .btn"); if(!u || !sim || finalizaSim.indo) return;
+  finalizaSim.indo = true; if(botao){ botao.disabled = true; botao.textContent = "Enviando…"; }
+  const s = dadosSim();
+  // Quem corrige e registra é o servidor. Esta conta serve só para escrever os avisos.
+  const itens = s.ids.map(n => { const q = QS.find(x => x.n === n); return { assunto:q.assunto, ok:s.resp[n] === q.gab }; });
+  const ac = itens.filter(i => i.ok).length, avisos = [];
+  if(ac < itens.length){ // RN13: notificações só quando há erros
+    const st = statsAluno(u.id);
+    itens.forEach(i => { const x = st.topicos[i.assunto] ||= { total:0, ac:0, er:0 }; x.total++; i.ok ? x.ac++ : x.er++; });
+    avisos.push({ titulo:`Resultado: ${ac}/${itens.length} acertos`, link:`#/resultado/${s.id}`,
+      texto:`Você concluiu o simulado de ${itens.length} questões. Maior dificuldade: ${topicosDificeis(st.topicos).slice(0,3).map(d => nomeAssunto(d.id)).join(", ")}.` });
+    const sg = sugestoes(st.topicos);
+    if(sg.lista.length && !sg.geral) avisos.push({ titulo:"Vídeo-aulas sugeridas para você", texto:"Selecionamos vídeo-aulas sobre os assuntos em que você mais errou.", link:"#/videos" });
   }
-  apagaSim(u.id); sim = null; fechaModal(); location.hash = "#/resultado/" + r.id;
+  try {
+    const { resultado } = await api("POST", "/resultados", { sim:s, avisos });
+    D.resultados = [...D.resultados.filter(r => r.id !== resultado.id), resultado];
+    D.avisos.push(...avisos.map(a => ({ ...a, id:uid(), userId:u.id, data:resultado.data, lida:false })));
+    apagaSim(u.id); sim = null; fechaModal(); location.hash = "#/resultado/" + resultado.id;
+  } catch(e){
+    if(sessao) toast(e.message + " Suas respostas continuam salvas.");
+    if(botao){ botao.disabled = false; botao.textContent = "Confirmar envio"; }
+  } finally { finalizaSim.indo = false; }
 }
 
 function barraTopicos(topicos){
@@ -524,25 +526,24 @@ function vNotificacoes(){
    : `<div class="empty">Nenhum aviso por enquanto. Conclua um simulado para receber sugestões de estudo.</div>`}`;
 }
 function marcarLidas(){ // RN14
-  const ns = notifs(); let mudou = false;
-  ns.forEach(n => { if(sessao && n.userId === sessao.id && !n.lida){ n.lida = true; mudou = true; } });
-  if(mudou){ Store.set("notifs", ns); montaMenu(); }
+  if(!notifs().some(n => !n.lida)) return;
+  notifs().forEach(n => n.lida = true); montaMenu();
+  api("POST", "/avisos/lidos").catch(avisaErro);
 }
 
 /* =====================================================================
    INTERFACE DO ADMINISTRADOR
    ===================================================================== */
 function aVisao(){
-  const us = usuarios(), rs = resultados(), tp = {};
-  rs.forEach(r => r.itens.forEach(i => { const x = tp[i.assunto] ||= {total:0,ac:0,er:0}; x.total++; i.ok ? x.ac++ : x.er++; }));
-  const media = rs.length ? Math.round(rs.reduce((s,r) => s + r.ac/r.total, 0) / rs.length * 100) : 0;
+  const tp = {};
+  Object.values(D.stats).forEach(s => Object.entries(s.topicos).forEach(([id, v]) => { const x = tp[id] ||= {total:0,ac:0,er:0}; x.total += v.total; x.ac += v.ac; x.er += v.er; }));
   const semVid = BL.filter(b => !b.videos.length).length, hoj = new Date(), vencidos = [];
   BL.forEach(b => b.videos.forEach(v => { if(!v.verificado || (hoj - new Date(v.verificado)) / 864e5 > 30) vencidos.push(v); }));
   return `<h1>Painel do administrador</h1>
   <div class="grid g4" style="margin:14px 0">
-    <div class="card stat"><b>${us.length}</b><span>estudantes</span></div>
-    <div class="card stat"><b>${rs.length}</b><span>simulados realizados</span></div>
-    <div class="card stat"><b>${media}%</b><span>média de acertos</span></div>
+    <div class="card stat"><b>${D.usuarios.length}</b><span>estudantes</span></div>
+    <div class="card stat"><b>${D.geral.simulados}</b><span>simulados realizados</span></div>
+    <div class="card stat"><b>${D.geral.media}%</b><span>média de acertos</span></div>
     <div class="card stat"><b>${BL.reduce((s,b)=>s+b.videos.length,0)}</b><span>vídeo-aulas</span></div></div>
   ${vencidos.length ? `<div class="msg warn">🔗 ${vencidos.length} link(s) sem verificação há mais de 30 dias (RNF11). Abra <a href="#/admin/videos">Vídeo-aulas</a> para conferir.</div>` : ""}
   ${semVid ? `<div class="msg warn">${semVid} bloco(s) ainda sem vídeo-aulas.</div>` : ""}
@@ -550,10 +551,10 @@ function aVisao(){
   <div class="card"><h2>Atalhos</h2><div class="row"><a class="btn" href="#/admin/questoes">Gerenciar questões</a><a class="btn sec" href="#/admin/videos">Gerenciar vídeo-aulas</a><a class="btn sec" href="#/admin/config">Backup / Config</a></div></div></div>`;
 }
 function aEstudantes(sel){
-  const us = usuarios(), rs = resultados();
+  const us = D.usuarios;
   const det = id => { const u = us.find(x => x.id === id); if(!u) return ""; const st = statsAluno(id);
     return `<div class="card" style="margin-bottom:16px"><div class="row sp"><h2 style="margin:0">${esc(u.nome)}</h2><a href="#/admin/estudantes">Fechar ✕</a></div>
-      <p class="muted small">${esc(u.email)} · doc: ${esc(u.doc)} · cadastro: ${fmtData(u.criado)}</p>
+      <p class="muted small">${esc(u.email)} · cadastro: ${fmtData(u.criado)}</p>
       <div class="grid g4"><div class="stat"><b>${st.simulados}</b><span>simulados</span></div><div class="stat"><b>${st.resp}</b><span>respondidas</span></div>
       <div class="stat"><b class="ok-c">${st.ac}</b><span>acertos</span></div><div class="stat"><b class="er-c">${st.er}</b><span>erros</span></div></div>
       <h3 style="margin-top:14px">Por assunto</h3>${barraTopicos(st.topicos)}</div>`; };
@@ -564,11 +565,10 @@ function aEstudantes(sel){
       <button class="btn sec pq" onclick="resetSenha('${u.id}')">Nova senha</button>
       <button class="btn perigo pq" onclick="delAluno('${u.id}')">Excluir</button></td></tr>`; }).join("")}</table>` : `<div class="empty">Nenhum estudante cadastrado.</div>`}</div>`;
 }
-function resetSenha(id){ const s = prompt("Nova senha para o estudante (mín. 6 caracteres):"); if(!s || s.length < 6) return;
-  hash(s).then(h => { const us = usuarios(); us.find(u => u.id === id).hash = h; Store.set("usuarios", us); toast("Senha redefinida."); }); }
+function resetSenha(id){ const senha = prompt("Nova senha para o estudante (mín. 8 caracteres):"); if(!senha) return;
+  api("PUT", `/usuarios/${id}/senha`, { senha }).then(() => toast("Senha redefinida."), avisaErro); }
 function delAluno(id){ if(!confirm("Excluir este estudante e todo o histórico dele? Não pode ser desfeito.")) return;
-  Store.set("usuarios", usuarios().filter(u => u.id !== id)); Store.set("resultados", resultados().filter(r => r.userId !== id));
-  Store.set("notifs", notifs().filter(n => n.userId !== id)); apagaSim(id); render(); }
+  api("DELETE", "/usuarios/" + id).then(atualiza).then(render, avisaErro); }
 
 function aQuestoes(){
   return `<h1>Questões</h1>
@@ -582,7 +582,7 @@ function aQuestoes(){
     <td><img src="${urlImg(q)}" alt="" onclick="previewQ(${q.n})" style="cursor:zoom-in" onerror="this.outerHTML='<span class=&quot;pill r&quot;>não encontrada</span>'"></td></tr>`).join("")}
   </table></div>`;
 }
-function editQ(n, campo, v){ const q = QS.find(x => x.n === n); q[campo] = v; salvarDados(); toast("Salvo."); if(campo === "ano") render(); }
+function editQ(n, campo, v){ const q = QS.find(x => x.n === n); q[campo] = v; salvarDados().then(ok => { if(ok) toast("Salvo."); }); if(campo === "ano") render(); }
 function previewQ(n){ const q = QS.find(x => x.n === n); modal(`<div class="row sp"><h3>${esc(nomeArq(q))}</h3><button class="btn sec pq" onclick="fechaModal()">✕</button></div><img style="max-width:100%" src="${urlImg(q)}">`); }
 
 function aVideos(){
@@ -607,14 +607,14 @@ function aVideos(){
 }
 function addVid(e, bi){ e.preventDefault(); const f = e.target, url = f.u.value.trim();
   if(!ytId(url)){ toast("Link do YouTube inválido."); return false; }
-  BL[bi].videos.push({ titulo:f.t.value.trim(), url, ok:true, verificado:hoje() }); salvarDados(); render(); toast("Vídeo adicionado."); return false; }
+  BL[bi].videos.push({ titulo:f.t.value.trim(), url, ok:true, verificado:hoje() }); salvarDados().then(ok => { if(ok) toast("Vídeo adicionado."); }); render(); return false; }
 const verVid = (b,v) => { BL[b].videos[v].verificado = hoje(); salvarDados(); render(); };
 const togVid = (b,v) => { const x = BL[b].videos[v]; x.ok = x.ok === false; salvarDados(); render(); };
 const delVid = (b,v) => { if(confirm("Remover este vídeo?")){ BL[b].videos.splice(v,1); salvarDados(); render(); } };
 function addBloco(e){ e.preventDefault(); const f = e.target, nome = f.n.value.trim();
   let id = nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || uid();
   if(bloco(id)) id += "-" + Math.random().toString(36).slice(2,5);
-  BL.push({ id, nome, icone:f.i.value.trim() || "📘", videos:[] }); salvarDados(); render(); toast("Bloco criado."); return false; }
+  BL.push({ id, nome, icone:f.i.value.trim() || "📘", videos:[] }); salvarDados().then(ok => { if(ok) toast("Bloco criado."); }); render(); return false; }
 function renBloco(i){ const n = prompt("Novo nome:", BL[i].nome); if(n && n.trim()){ BL[i].nome = n.trim(); salvarDados(); render(); } }
 function delBloco(i){ const b = BL[i], usa = QS.filter(q => q.assunto === b.id).length;
   if(!confirm(`Excluir o bloco "${b.nome}" e seus vídeos?` + (usa ? `\n\nAtenção: ${usa} questão(ões) usam este assunto e ficarão sem classificação.` : ""))) return;
@@ -624,24 +624,15 @@ function aConfig(){
   return `<h1>Configurações</h1>
   <div class="grid g2">
   <div class="card"><h2>Backup dos dados</h2>
-    <p class="muted small">Exporta estudantes, resultados, avisos, questões e vídeos em um arquivo JSON. Como esta versão não usa banco de dados, os dados ficam no navegador — faça backups.</p>
-    <div class="row"><button class="btn" onclick="exportar()">⬇ Exportar tudo</button>
-    <label class="btn sec" style="cursor:pointer">⬆ Importar<input type="file" accept="application/json" hidden onchange="importar(this)"></label></div></div>
+    <p class="muted small">Baixa contas, resultados, avisos, questões e vídeos em um arquivo JSON, sem as senhas. O arquivo tem dados pessoais dos estudantes: guarde em local seguro.</p>
+    <div class="row"><button class="btn" onclick="exportar()">⬇ Exportar tudo</button></div></div>
   <div class="card"><h2>Gerar código dos vídeos e questões</h2>
     <p class="muted small">Gera o trecho para colar nas constantes <code>QUESTOES_PADRAO</code> e <code>BLOCOS_PADRAO</code> do HTML, tornando suas edições permanentes no arquivo.</p>
     <button class="btn" onclick="gerarCodigo()">Gerar código</button></div>
-  <div class="card"><h2>Alterar senha do administrador</h2>
-    <form onsubmit="return trocaSenha(event)"><label class="f">Nova senha (mín. 6)</label><input type="password" id="ns" minlength="6" required autocomplete="new-password">
-    <button class="btn" style="margin-top:12px">Salvar</button></form></div>
-  <div class="card"><h2>Zona de risco</h2><p class="muted small">Apaga todos os dados locais (alunos, resultados, avisos e edições).</p>
-    <button class="btn perigo" onclick="limparTudo()">Apagar tudo</button></div></div>`;
+  </div>`;
 }
-const CHAVES = ["usuarios","resultados","notifs","overrides","admin","andamento"];
 function baixar(nome, txt, tipo="application/json"){ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], {type:tipo})); a.download = nome; a.click(); }
-function exportar(){ const d = {}; CHAVES.forEach(k => d[k] = Store.get(k, null)); baixar(`ifenem-backup-${hoje()}.json`, JSON.stringify(d, null, 2)); }
-function importar(inp){ const f = inp.files[0]; if(!f) return; const r = new FileReader();
-  r.onload = () => { try{ const d = JSON.parse(r.result); CHAVES.forEach(k => { if(d[k] != null) Store.set(k, d[k]); }); render(); toast("Backup importado."); }catch(e){ toast("Arquivo inválido."); } };
-  r.readAsText(f); }
+function exportar(){ api("GET", "/exportar").then(d => baixar(`ifenem-backup-${hoje()}.json`, JSON.stringify(d, null, 2)), avisaErro); }
 function gerarCodigo(){
   const q = QS.map(x => `  [${x.ano}, "${x.gab}", "${x.assunto}"]`).join(",\n");
   const b = "[\n" + BL.map(x => `  { id:${JSON.stringify(x.id)}, nome:${JSON.stringify(x.nome)}, icone:${JSON.stringify(x.icone)}, videos:[\n` +
@@ -651,8 +642,6 @@ function gerarCodigo(){
     <textarea id="cod" style="width:100%;height:320px;font:12px monospace" readonly>${esc(txt)}</textarea>
     <button class="btn" style="margin-top:10px" onclick="$('#cod').select();document.execCommand('copy');toast('Copiado!')">Copiar</button>`);
 }
-async function trocaSenha(e){ e.preventDefault(); Store.set("admin", { hash: await hash($("#ns").value) }); toast("Senha do administrador alterada."); e.target.reset(); return false; }
-function limparTudo(){ if(!confirm("Apagar TODOS os dados locais?")) return; CHAVES.forEach(k => Store.set(k, null)); sair("Dados apagados."); }
 
 /* ---------- Atalhos de teclado no simulado ---------- */
 document.addEventListener("keydown", e => {
@@ -660,5 +649,4 @@ document.addEventListener("keydown", e => {
   const k = e.key.toUpperCase();
   if(LETRAS.includes(k)) marcar(k); else if(e.key === "ArrowRight") navSim(sim.idx+1); else if(e.key === "ArrowLeft") navSim(sim.idx-1);
 });
-/* A primeira tela é desenhada no fim do tema.js, quando o banco de questões já está carregado
-   (antes disso, um simulado salvo não encontraria as suas questões). */
+/* A primeira tela é desenhada por iniciar() (servidor.js), chamada no fim do tema.js, quando o banco de questões já está carregado. */

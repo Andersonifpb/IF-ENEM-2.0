@@ -1,3 +1,20 @@
+IF-ENEM 2.0 · como rodar com o servidor
+=======================================
+
+O site precisa do servidor: abrir index.html direto do disco não funciona mais.
+
+1. Instale o Node.js 24 ou mais novo. Nesta pasta, rode: npm install
+2. Copie .env.exemplo para .env e preencha ADMIN_USUARIO e ADMIN_SENHA (o .env não vai para o Git).
+3. Rode: npm run dev      e abra http://localhost:3000
+4. Para testar o servidor: npm test
+
+servidor/            contas, permissões, correção e banco de dados
+servidor/migracoes/  tabelas do banco (para mudar, crie um arquivo novo; não edite os antigos)
+js/servidor.js       parte do site que conversa com o servidor
+render.yaml          configuração da Render (planos pagos; leia o aviso no começo do arquivo)
+
+As instruções abaixo são da versão antiga, sem servidor.
+
 IF-ENEM 2.0 · como aplicar estes arquivos
 ==========================================
 

@@ -25,7 +25,7 @@
   <button class="fundo-btn" id="fundo-btn" type="button" aria-label="Fundo em movimento" aria-pressed="true" title="Pausar o fundo animado" hidden></button>
   <button class="tema-btn" id="tema-btn" type="button" onclick="alternaTema()" aria-label="Alternar entre modo claro e escuro" title="Modo claro ou escuro"></button>
 </div></header>
-<main id="conteudo"><div class="wrap" id="app" tabindex="-1"></div></main>
+<main id="conteudo"><div class="wrap" id="app" tabindex="-1"><p class="muted" role="status">Carregando…</p></div></main>
 <footer class="rodape"><div class="wrap">
   <div class="rodape-topo">
     <a class="rodape-logo" href="#/" aria-label="IF-ENEM, página inicial"><span class="logo-sym"><svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><rect class="s-bg" width="16" height="16"/><path class="s-fg" d="M2 7h3v7H2zM6 2h3v12H6zM9 2h5v3H9zM9 7h3v3H9z"/></svg></span><span class="logo-txt">IF<i>-</i>ENEM</span></a>
@@ -43,8 +43,8 @@
 </div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
+<script src="js/servidor.js"></script>
 <script src="js/app.js"></script>
-<script src="js/config-admin.js"></script>
 <script src="js/banco-dados.js"></script>
 <script src="js/videoaulas.js"></script>
 <script src="js/tema.js"></script>

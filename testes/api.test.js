@@ -1,0 +1,175 @@
+/* npm test · usa um Postgres embutido em memória. Para testar em um Postgres de verdade, defina TESTE_DATABASE_URL
+   com um banco VAZIO, só de testes. */
+const { test, before, after } = require("node:test"), assert = require("node:assert/strict"), { randomUUID } = require("node:crypto");
+const { abrirBanco } = require("../servidor/db"), { criarApp, criarPrimeiroAdmin } = require("../servidor/app"), { POR_ID } = require("../servidor/questoes");
+
+let banco, srv, base;
+const SENHA = randomUUID();   // senha só deste teste
+const idsQ = [...POR_ID.keys()];
+
+/* Um navegador de mentira: guarda o cookie e a conta mostrada na página. */
+function navegador(){
+  const n = { cookie:"", id:"" };
+  n.pede = async (metodo, rota, corpo, cab = {}) => {
+    const r = await fetch(base + rota, { method:metodo, redirect:"manual",
+      headers:{ "Content-Type":"application/json", "X-Usuario":n.id, Cookie:n.cookie, ...cab }, body:metodo === "GET" ? undefined : JSON.stringify(corpo || {}) });
+    const c = r.headers.get("set-cookie"); if(c) n.cookie = c.split(";")[0];
+    n.ultimo = r;
+    const j = await r.json().catch(() => null);
+    if(j && j.sessao) n.id = j.sessao.id;
+    return { s:r.status, j };
+  };
+  return n;
+}
+const aluno = async email => { const n = navegador(), r = await n.pede("POST", "/api/cadastro", { nome:"Aluno Teste", email, senha:SENHA }); assert.equal(r.s, 201); return n; };
+const equipe = async login => { const n = navegador(), r = await n.pede("POST", "/api/entrar", { login, senha:SENHA, equipe:true }); assert.equal(r.s, 200); return n; };
+const sim = (n = 3, resp = {}) => ({ id:randomUUID(), tamanho:15, ids:idsQ.slice(0, n), resp, idx:0, seg:60 });
+let geral, professor, monitor;
+
+before(async () => {
+  banco = await abrirBanco({ url:process.env.TESTE_DATABASE_URL });
+  await criarPrimeiroAdmin(banco, "Chefe", SENHA);
+  srv = criarApp(banco).listen(0); await new Promise(r => srv.once("listening", r));
+  base = `http://127.0.0.1:${srv.address().port}`;
+  geral = await equipe("CHEFE");
+  for(const t of ["professor", "monitor"]) assert.equal((await geral.pede("POST", "/api/usuarios", { tipo:t, nome:t, login:t, senha:SENHA })).s, 201);
+  professor = await equipe("professor"); monitor = await equipe("monitor");
+});
+after(async () => { srv.closeAllConnections(); srv.close(); await banco.fechar(); });
+
+test("cadastro: guarda hash, recusa repetido e dados ruins", async () => {
+  const a = await aluno("Ana@Exemplo.test");
+  assert.match(a.ultimo.headers.get("set-cookie"), /HttpOnly/i);
+  assert.match(a.ultimo.headers.get("set-cookie"), /SameSite=Lax/i);
+  const [u] = await banco.consulta("SELECT * FROM usuarios WHERE login = 'ana@exemplo.test'");
+  assert.match(u.senha_hash, /^scrypt:/); assert.ok(!u.senha_hash.includes(SENHA));
+  const n = navegador(), c = x => n.pede("POST", "/api/cadastro", { nome:"X", email:"novo@exemplo.test", senha:SENHA, ...x });
+  assert.equal((await c({ email:"ANA@exemplo.test" })).s, 409);
+  assert.equal((await c({ senha:"curta" })).s, 400);
+  assert.equal((await c({ email:"sem-arroba" })).s, 400);
+  assert.equal((await c({ nome:"  " })).s, 400);
+  assert.equal((await c({ papel:"geral", tipo:"geral" })).j.sessao.role, "aluno");
+});
+
+test("entrar e sair: a sessão antiga deixa de valer", async () => {
+  await aluno("bia@exemplo.test");
+  const n = navegador();
+  assert.equal((await n.pede("POST", "/api/entrar", { login:"bia@exemplo.test", senha:"errada-123" })).s, 401);
+  assert.equal((await n.pede("POST", "/api/entrar", { login:"bia@exemplo.test", senha:SENHA, equipe:true })).s, 401);
+  assert.equal((await n.pede("POST", "/api/entrar", { login:"BIA@exemplo.test", senha:SENHA })).s, 200);
+  const velho = n.cookie;
+  assert.equal((await n.pede("GET", "/api/eu")).j.sessao.nome, "Aluno Teste");
+  await n.pede("POST", "/api/sair"); n.cookie = velho;
+  assert.equal((await n.pede("GET", "/api/eu")).j.sessao, null);
+});
+
+test("sessão parada por mais de 2 horas expira", async () => {
+  const a = await aluno("parada@exemplo.test");
+  await banco.consulta("UPDATE sessoes SET vista = now() - interval '121 minutes' WHERE usuario_id = $1", [a.id]);
+  assert.equal((await a.pede("PUT", "/api/andamento", { sim:sim() })).s, 401);
+});
+
+test("muitas senhas erradas bloqueiam por um tempo", async () => {
+  await aluno("alvo@exemplo.test"); const n = navegador(); let r;
+  for(let i = 0; i < 11; i++) r = await n.pede("POST", "/api/entrar", { login:"alvo@exemplo.test", senha:"errada-" + i });
+  assert.equal(r.s, 429);
+});
+
+test("pedidos de outro site ou de outra conta são recusados", async () => {
+  const a = await aluno("caio@exemplo.test"), b = await aluno("davi@exemplo.test");
+  assert.equal((await a.pede("PUT", "/api/andamento", { sim:sim() }, { "Sec-Fetch-Site":"cross-site" })).s, 403);
+  assert.equal((await a.pede("PUT", "/api/andamento", { sim:sim() }, { "Content-Type":"text/plain" })).s, 415);
+  assert.equal((await a.pede("PUT", "/api/andamento", { sim:sim() }, { "X-Usuario":b.id })).s, 401);
+  assert.equal((await navegador().pede("PUT", "/api/andamento", { sim:sim() })).s, 401);
+});
+
+test("resultado: o servidor corrige, ignora notas inventadas e não duplica", async () => {
+  const a = await aluno("eva@exemplo.test"), s = sim(3);
+  s.resp = { [s.ids[0]]:POR_ID.get(s.ids[0]).gab, [s.ids[1]]:["A", "B"].find(l => l !== POR_ID.get(s.ids[1]).gab), 99999:"A" };
+  const corpo = { sim:s, ac:3, itens:[], avisos:[{ titulo:"T", texto:"X", link:"#/resultado/" + s.id }] };
+  const r = await a.pede("POST", "/api/resultados", corpo);
+  assert.equal(r.s, 201);
+  assert.deepEqual([r.j.resultado.total, r.j.resultado.ac, r.j.resultado.er, r.j.resultado.branco], [3, 1, 2, 1]);
+  assert.equal((await a.pede("POST", "/api/resultados", corpo)).j.resultado.id, s.id);
+  const eu = (await a.pede("GET", "/api/eu")).j;
+  assert.equal(eu.resultados.length, 1); assert.equal(eu.avisos.length, 1);
+  await a.pede("POST", "/api/avisos/lidos"); assert.equal((await a.pede("GET", "/api/eu")).j.avisos[0].lida, true);
+  const b = await aluno("fabio@exemplo.test");
+  assert.equal((await b.pede("POST", "/api/resultados", corpo)).s, 409);
+  assert.equal((await b.pede("GET", "/api/eu")).j.resultados.length, 0);
+  assert.equal((await a.pede("POST", "/api/resultados", { sim:{ ...sim(), ids:[136, 136] } })).s, 400);
+  assert.equal((await a.pede("POST", "/api/resultados", { sim:{ ...sim(), ids:[99999] } })).s, 400);
+  assert.equal((await a.pede("POST", "/api/resultados", { sim:sim(), avisos:[{ titulo:"a", texto:"b", link:"javascript:alert(1)" }] })).s, 400);
+});
+
+test("andamento: um aparelho não apaga as respostas do outro", async () => {
+  const a = await aluno("gabi@exemplo.test"), s = sim(3, { [idsQ[0]]:"A" });
+  const v1 = await a.pede("PUT", "/api/andamento", { sim:s, base:null }); assert.equal(v1.s, 200);
+  const v2 = await a.pede("PUT", "/api/andamento", { sim:{ ...s, resp:{ [idsQ[0]]:"A", [idsQ[1]]:"B" } }, base:v1.j.versao }); assert.equal(v2.s, 200);
+  const velho = await a.pede("PUT", "/api/andamento", { sim:s, base:v1.j.versao });
+  assert.equal(velho.s, 409); assert.equal(velho.j.atual.dados.resp[idsQ[1]], "B");
+  assert.equal((await a.pede("GET", "/api/eu")).j.andamento.dados.resp[idsQ[1]], "B");
+  await a.pede("DELETE", "/api/andamento/" + randomUUID()); assert.ok((await a.pede("GET", "/api/eu")).j.andamento);
+  await a.pede("POST", "/api/resultados", { sim:s }); assert.equal((await a.pede("GET", "/api/eu")).j.andamento, null);
+  assert.deepEqual((await a.pede("PUT", "/api/andamento", { sim:s, forca:true })).j.atual, null);   // já enviado: não volta
+});
+
+test("permissões por perfil", async () => {
+  const a = await aluno("hugo@exemplo.test"), id = a.id, conteudo = { base:0, dados:{ questoes:[], blocos:[], removidos:[] } };
+  const status = async (n, m, r, c) => (await n.pede(m, r, c)).s;
+  for(const n of [a, monitor]){
+    assert.equal(await status(n, "POST", "/api/usuarios", { tipo:"aluno", nome:"Z", login:"z@exemplo.test", senha:SENHA }), 403);
+    assert.equal(await status(n, "PUT", `/api/usuarios/${id}/senha`, { senha:SENHA }), 403);
+    assert.equal(await status(n, "DELETE", `/api/usuarios/${id}`), 403);
+    assert.equal(await status(n, "PUT", "/api/conteudo", conteudo), 403);
+    assert.equal(await status(n, "DELETE", "/api/sugestoes/1"), 403);
+  }
+  for(const n of [a, monitor, professor]) assert.equal(await status(n, "GET", "/api/exportar"), 403);
+  assert.equal(await status(professor, "POST", "/api/usuarios", { tipo:"geral", nome:"Z", login:"z", senha:SENHA }), 403);
+  assert.equal(await status(professor, "DELETE", `/api/usuarios/${geral.id}`), 403);
+  assert.equal(await status(professor, "PUT", `/api/usuarios/${geral.id}/senha`, { senha:SENHA }), 403);
+  assert.equal(await status(geral, "DELETE", `/api/usuarios/${geral.id}`), 403);
+  assert.equal(await status(geral, "PUT", "/api/andamento", { sim:sim() }), 403);
+  assert.deepEqual((await professor.pede("GET", "/api/eu")).j.admins, []);
+  const eu = JSON.stringify((await a.pede("GET", "/api/eu")).j); assert.ok(!eu.includes("scrypt") && !eu.includes("ana@exemplo.test"));
+  const exp = await geral.pede("GET", "/api/exportar"); assert.equal(exp.s, 200); assert.ok(!JSON.stringify(exp.j).includes("scrypt"));
+});
+
+test("professor troca a senha do aluno e a sessão aberta cai; excluir apaga o histórico", async () => {
+  const a = await aluno("iris@exemplo.test"); await a.pede("POST", "/api/resultados", { sim:sim() });
+  const e = (await monitor.pede("GET", "/api/eu")).j; assert.equal(e.stats[a.id].simulados, 1); assert.equal(e.stats[a.id].resp, 3);
+  assert.equal((await professor.pede("PUT", `/api/usuarios/${a.id}/senha`, { senha:SENHA + "2" })).s, 200);
+  assert.equal((await a.pede("PUT", "/api/andamento", { sim:sim() })).s, 401);
+  assert.equal((await a.pede("POST", "/api/entrar", { login:"iris@exemplo.test", senha:SENHA + "2" })).s, 200);
+  assert.equal((await professor.pede("DELETE", `/api/usuarios/${a.id}`)).s, 200);
+  assert.equal((await banco.consulta("SELECT 1 FROM resultados WHERE usuario_id = $1", [a.id])).length, 0);
+});
+
+test("conteúdo: vale na correção, limpa HTML e não aceita gravação por cima", async () => {
+  const n = idsQ[0], certo = POR_ID.get(n).gab, outro = certo === "A" ? "B" : "A";
+  const d = { questoes:[{ n, gab:outro }], removidos:[], blocos:[{ id:"area", nome:"Área <img src=x>", icone:"A", videos:[{ titulo:"Teste d'água \"1\"", url:"https://www.youtube.com/watch?v=wQpi2ZfrITw" }] }] };
+  const v = (await professor.pede("GET", "/api/eu")).j.conteudo.versao;
+  const r = await professor.pede("PUT", "/api/conteudo", { base:v, dados:d });
+  assert.equal(r.s, 200); assert.ok(!/[<>"']/.test(r.j.dados.blocos[0].nome + r.j.dados.blocos[0].videos[0].titulo));
+  assert.equal((await geral.pede("PUT", "/api/conteudo", { base:v, dados:d })).s, 409);
+  const ruim = u => professor.pede("PUT", "/api/conteudo", { base:v + 1, dados:{ ...d, blocos:[{ ...d.blocos[0], videos:[{ titulo:"x", url:u }] }] } });
+  assert.equal((await ruim("javascript:alert(1)")).s, 400); assert.equal((await ruim("https://exemplo.test/watch?v=wQpi2ZfrITw")).s, 400);
+  const a = await aluno("joao@exemplo.test"), s = { ...sim(1), resp:{ [n]:outro } };
+  assert.equal((await a.pede("POST", "/api/resultados", { sim:s })).j.resultado.ac, 1);
+});
+
+test("foto e sugestão", async () => {
+  const a = await aluno("lia@exemplo.test"), foto = "data:image/jpeg;base64,/9j/4AAQ";
+  assert.equal((await a.pede("PUT", "/api/foto", { foto })).s, 200); assert.equal((await a.pede("GET", "/api/eu")).j.foto, foto);
+  assert.equal((await a.pede("PUT", "/api/foto", { foto:"data:image/svg+xml;base64,AAAA" })).s, 400);
+  assert.equal((await a.pede("POST", "/api/sugestoes", { tipo:"Outro", texto:"Mais aulas" })).s, 201);
+  const [s] = (await monitor.pede("GET", "/api/eu")).j.sugestoes; assert.equal(s.nome, "Aluno Teste");
+  assert.equal((await professor.pede("PUT", `/api/sugestoes/${s.id}`, { lida:true })).s, 200);
+  assert.equal((await professor.pede("DELETE", `/api/sugestoes/${s.id}`)).s, 200);
+});
+
+test("só as pastas do site são públicas", async () => {
+  const s = async r => (await fetch(base + r)).status;
+  for(const r of ["/", "/js/app.js", "/css/tema.css", "/pdf/formulario-enem.pdf", "/api/saude"]) assert.equal(await s(r), 200, r);
+  for(const r of ["/package.json", "/servidor/app.js", "/.env", "/.git/config", "/revisao/classificacao-questoes.csv", "/js/..%2fpackage.json", "/js/%2e%2e/servidor/app.js", "/api/nada"]) assert.equal(await s(r), 404, r);
+});

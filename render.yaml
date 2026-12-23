@@ -1,0 +1,32 @@
+# Configuração da Render (Blueprint). Nada é criado até alguém aplicar este arquivo no painel.
+# ATENÇÃO: os dois planos abaixo são PAGOS. Para só experimentar, troque os dois por "free", sabendo que
+# o banco grátis não tem backup e é apagado depois de 30 dias (mais 14 de tolerância).
+services:
+  - type: web
+    name: if-enem
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/saude
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: if-enem-banco
+          property: connectionString
+      # Pedidos no painel ao criar. Servem só para o primeiro administrador: depois, apague ADMIN_SENHA.
+      - key: ADMIN_USUARIO
+        sync: false
+      - key: ADMIN_SENHA
+        sync: false
+
+databases:
+  - name: if-enem-banco
+    plan: 0.1c-256mb
+    region: oregon
+    postgresMajorVersion: "18"
+    ipAllowList: []   # só o servidor acessa; nada de fora

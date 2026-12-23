@@ -1,0 +1,22 @@
+{
+  "name": "if-enem",
+  "version": "2.0.0",
+  "private": true,
+  "description": "IF-ENEM: site e servidor",
+  "main": "servidor/index.js",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "scripts": {
+    "start": "node servidor/index.js",
+    "dev": "node --env-file-if-exists=.env servidor/index.js",
+    "test": "node --test testes/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4"
+  }
+}
