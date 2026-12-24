@@ -1,0 +1,23 @@
+# Roda os testes a cada envio ao ramo "producao". A Render só publica o site se eles passarem.
+name: Testes
+on:
+  push:
+    branches: [producao]
+  pull_request:
+    branches: [producao]
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Erros de escrita nos arquivos JavaScript
+        run: for f in js/*.js servidor/*.js; do node --check "$f" || exit 1; done
+      - run: npm test

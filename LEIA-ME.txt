@@ -12,6 +12,16 @@ servidor/            contas, permissões, correção e banco de dados
 servidor/migracoes/  tabelas do banco (para mudar, crie um arquivo novo; não edite os antigos)
 js/servidor.js       parte do site que conversa com o servidor
 render.yaml          configuração da Render (o site; o banco fica na Turso)
+.github/workflows/   testes que o GitHub roda a cada envio
+
+Como publicar
+-------------
+O site publicado usa o ramo "producao", e não a "main".
+1. Antes de mexer, baixe a versão atual: git switch producao   e depois   git pull
+2. Faça a mudança, abra o site com npm run dev, confira também no celular e rode npm test.
+3. Envie ao ramo "producao". O GitHub roda os testes e, se passarem, a Render publica sozinha em alguns minutos.
+Os testes conferem o servidor e erros de escrita no JavaScript. Eles não veem problemas de visual: olhe antes de enviar.
+Se algo quebrar, volte a versão anterior no painel da Render (Rollback) ou desfaça o commit com git revert.
 
 As instruções abaixo são da versão antiga, sem servidor.
 

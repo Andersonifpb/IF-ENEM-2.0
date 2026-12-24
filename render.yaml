@@ -10,7 +10,8 @@ services:
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/saude
-    autoDeployTrigger: "off"
+    # Publica sozinha a cada envio ao ramo "producao", só se os testes do GitHub passarem (.github/workflows/testes.yml).
+    autoDeployTrigger: checksPass
     envVars:
       - key: NODE_ENV
         value: production
