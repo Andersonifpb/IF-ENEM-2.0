@@ -16,7 +16,7 @@ render.yaml          configuração da Render (o site; o banco fica na Turso)
 
 Como publicar
 -------------
-O site publicado usa o ramo "producao", e não a "main".
+O site publicado (https://if-enem-a55i.onrender.com) usa o ramo "producao", e não a "main".
 1. Antes de mexer, baixe a versão atual: git switch producao   e depois   git pull
 2. Faça a mudança, abra o site com npm run dev, confira também no celular e rode npm test.
 3. Envie ao ramo "producao". O GitHub roda os testes e, se passarem, a Render publica sozinha em alguns minutos.
