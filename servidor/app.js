@@ -83,6 +83,9 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
   const falhas = limitador(15), cadastros = limitador(60), envios = limitador(60), pedidos = limitador(60);
   app.disable("x-powered-by");
   if(producao) app.set("trust proxy", 1);
+  /* Na Render, o pedido passa pela Cloudflare e por endereços internos que mudam a cada vez, e "req.ip" muda junto.
+     O endereço de quem acessa vem neste cabeçalho, que a Cloudflare sempre regrava. */
+  const ipDe = req => producao && req.get("CF-Connecting-IP") || req.ip;
 
   app.use((req, res, next) => {
     res.set({ "X-Content-Type-Options":"nosniff", "Referrer-Policy":"strict-origin-when-cross-origin", "X-Frame-Options":"SAMEORIGIN",
@@ -193,17 +196,17 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
     return u;
   };
   api.post("/cadastro", async (req, res) => {
-    exigir(!cadastros.cheio(req.ip, 100), "Muitos cadastros seguidos nesta rede. Tente de novo mais tarde.", 429);
+    exigir(!cadastros.cheio(ipDe(req), 100), "Muitos cadastros seguidos nesta rede. Tente de novo mais tarde.", 429);
     const { nome, email, senha } = req.body || {};
     texto(nome, 120, "Nome"); const login = emailValido(email); senhaValida(senha);
-    cadastros.soma(req.ip);
+    cadastros.soma(ipDe(req));
     const u = await criarConta("aluno", nome, login, senha);
     await abrirSessao(req, res, u); res.status(201).json(await dados(u));
   });
   api.post("/entrar", async (req, res) => {
     const { login, senha, equipe } = req.body || {};
     exigir(typeof login === "string" && login.length <= 200 && typeof senha === "string" && senha.length <= 200, "Preencha usuário e senha.");
-    const l = login.trim().toLowerCase(), chaves = [[`${l}|${req.ip}`, 10], [`l|${l}`, 50], [`ip|${req.ip}`, 300]];
+    const l = login.trim().toLowerCase(), chaves = [[`${l}|${ipDe(req)}`, 10], [`l|${l}`, 50], [`ip|${ipDe(req)}`, 300]];
     exigir(!chaves.some(([k, max]) => falhas.cheio(k, max)), "Muitas tentativas. Aguarde 15 minutos e tente de novo.", 429);
     const [u] = await consulta("SELECT id, papel, nome, login, criado, senha_hash FROM usuarios WHERE login = $1 AND (papel <> 'aluno') = $2", [l, !!equipe]);
     if(!await conferir(senha, u && u.senha_hash)){
@@ -228,7 +231,7 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
   /* A resposta é a mesma com ou sem conta, e não espera o envio: ninguém descobre por aqui quem tem cadastro. */
   api.post("/senha/esqueci", async (req, res) => {
     exigir(enviarEmail && site, "A recuperação por e-mail ainda não está ligada. Fale com a equipe.", 503);
-    const login = emailValido((req.body || {}).email), chaves = [[`e|${login}`, 3], [`ip|${req.ip}`, 100]];
+    const login = emailValido((req.body || {}).email), chaves = [[`e|${login}`, 3], [`ip|${ipDe(req)}`, 100]];
     exigir(!chaves.some(([k, max]) => pedidos.cheio(k, max)), "Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
     chaves.forEach(([k]) => pedidos.soma(k));
     res.json({});
@@ -240,7 +243,7 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
     } catch(e){ console.error("Recuperação de senha:", e.message); }
   });
   api.post("/senha/nova", async (req, res) => {
-    const { token, senha } = req.body || {}, chave = `ip|${req.ip}`;
+    const { token, senha } = req.body || {}, chave = `ip|${ipDe(req)}`;
     exigir(!falhas.cheio(chave, 300), "Muitas tentativas. Aguarde 15 minutos e tente de novo.", 429);
     senhaValida(senha);
     const VALE = `token_hash = $1 AND criada > ${agora("-1 hour")}`, t = typeof token === "string" ? sha(token) : "";
@@ -253,7 +256,7 @@ function criarApp(banco, { producao = false, enviarEmail = null, site = "" } = {
       return (await q("SELECT login FROM usuarios WHERE id = $1", [r.usuario_id]))[0].login;
     });
     if(!login) invalido();
-    falhas.zera(`${login}|${req.ip}`); falhas.zera(`l|${login}`);
+    falhas.zera(`${login}|${ipDe(req)}`); falhas.zera(`l|${login}`);
     res.json({});
   });
   api.put("/minha-senha", so("aluno", ...EQUIPE), async (req, res) => {

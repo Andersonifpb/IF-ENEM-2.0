@@ -275,3 +275,13 @@ test("análise completa: o plano grátis recebe totais, e a correção de cada s
   await plano(geral, a.id, { plano:"pago" }); eu = (await a.pede("GET", "/api/eu")).j;
   assert.equal(eu.resultados[0].itens.length, 5); assert.equal(eu.topicos, null); assert.equal(eu.plano.ate, null);
 });
+
+test("em produção, o limite de senhas erradas segue quem acessa, e não o endereço interno da hospedagem", async () => {
+  const s = criarApp(banco, { producao:true }).listen(0); await new Promise(r => s.once("listening", r));
+  const tenta = (ip, i) => fetch(`http://127.0.0.1:${s.address().port}/api/entrar`, { method:"POST", body:JSON.stringify({ login:"ninguem@exemplo.test", senha:"errada" + i }),
+    headers:{ "Content-Type":"application/json", "CF-Connecting-IP":ip, "X-Forwarded-For":`203.0.113.9, 10.0.0.${i}` } }).then(r => r.status);
+  try {
+    for(let i = 0; i < 10; i++) assert.equal(await tenta("198.51.100.1", i), 401);
+    assert.equal(await tenta("198.51.100.1", 10), 429); assert.equal(await tenta("198.51.100.2", 11), 401);
+  } finally { s.closeAllConnections(); s.close(); }
+});
